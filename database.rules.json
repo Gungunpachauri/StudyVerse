@@ -1,0 +1,30 @@
+{
+  "rules": {
+    ".read": "auth != null && (root.child('members/one').val() === auth.uid || root.child('members/two').val() === auth.uid)",
+    "members": {
+      ".read": "auth != null",
+      "one": {
+        ".write": "auth != null && !data.exists() && newData.val() === auth.uid"
+      },
+      "two": {
+        ".write": "auth != null && !data.exists() && newData.val() === auth.uid && root.child('members/one').val() !== auth.uid && root.child('invite/code').exists() && newData.parent().parent().child('joinCodes').child(auth.uid).val() === root.child('invite/code').val()"
+      }
+    },
+    "joinCodes": {
+      "$uid": {
+        ".write": "$uid === auth.uid && !data.exists()"
+      }
+    },
+    "invite": {
+      ".write": "auth != null && root.child('members/one').val() === auth.uid"
+    },
+    "players": {
+      "$uid": {
+        ".write": "$uid === auth.uid && (root.child('members/one').val() === auth.uid || root.child('members/two').val() === auth.uid)"
+      }
+    },
+    "island": {
+      ".write": "auth != null && (root.child('members/one').val() === auth.uid || root.child('members/two').val() === auth.uid)"
+    }
+  }
+}

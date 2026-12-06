@@ -1,0 +1,107 @@
+import { useEffect, useState } from 'react';
+import { bus } from '../game/events';
+import { useStore } from 'zustand';
+import { firebaseConfigured, inviteFromUrl, inviteLink, joinIsland, signIn, signOutPlayer, watchMe, type Me, type Seat } from '../net/firebase';
+import { startTogether, stopTogether, together } from '../net/together';
+
+const NOT_JOINED = {
+  'need-invite': 'This island is private. Ask your partner for their invite link.',
+  full: 'This island already has two players.',
+  'bad-invite': 'That invite link did not work. Ask your partner to copy it again.',
+};
+
+/** Sign-in and invite buttons in the top bar. Signing in is optional; it unlocks playing together. */
+export function Account() {
+  const [me, setMe] = useState<Me | null>(null);
+  const [seat, setSeat] = useState<Seat | null>(null);
+  const partnerJoined = useStore(together, (s) => !!s.partner);
+  const [busy, setBusy] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const invited = !!inviteFromUrl();
+
+  useEffect(
+    () =>
+      watchMe(async (m) => {
+        setMe(m);
+        setSeat(null);
+        if (!m) return;
+        try {
+          const r = await joinIsland(m);
+          if (!r.seat) {
+            bus.emit('toast', NOT_JOINED[r.reason]);
+            return;
+          }
+          setSeat(r.seat);
+          if (invited && r.seat === 'two') bus.emit('toast', 'You joined the island! Your partner will see you whenever you are both online.');
+          startTogether(m, r.seat);
+        } catch (e) {
+          console.warn('[studyverse] join', e);
+          const msg = String(e).toLowerCase();
+          if (msg.includes('permission')) {
+            bus.emit('toast', 'The shared island is locked: Firebase refused access. Publish the database rules (Realtime Database, Rules tab), then refresh.');
+          } else {
+            bus.emit('toast', `Could not reach the shared island (${String(e).slice(0, 80)}). Try refreshing.`);
+          }
+        }
+      }),
+    [invited],
+  );
+
+  if (!firebaseConfigured) return null;
+
+  if (!me) {
+    return (
+      <button
+        className={invited ? 'primary' : undefined}
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            await signIn();
+          } catch (e) {
+            if (!String(e).includes('popup-closed')) bus.emit('toast', 'Sign-in did not finish. Please try again.');
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {busy ? 'Signing in...' : invited ? 'Join with Google' : 'Sign in with Google'}
+      </button>
+    );
+  }
+
+  return (
+    <>
+      {seat === 'one' && !partnerJoined && (
+        <button
+          onClick={async () => {
+            const link = await inviteLink();
+            await navigator.clipboard.writeText(link).catch(() => prompt('Copy this link and send it to your partner:', link));
+            bus.emit('toast', 'Invite link copied. Send it to your partner; only one person can join with it.');
+          }}
+        >
+          Invite partner
+        </button>
+      )}
+      <span className="account">
+        <button className="ghost" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+          {me.name.split(' ')[0]}
+        </button>
+        {menu && (
+          <span className="account-menu">
+            <small>{seat === 'one' ? 'Player one' : seat === 'two' ? 'Player two' : 'Not on the island yet'}</small>
+            <button
+              onClick={() => {
+                setMenu(false);
+                stopTogether();
+                signOutPlayer();
+              }}
+            >
+              Sign out
+            </button>
+          </span>
+        )}
+      </span>
+    </>
+  );
+}
