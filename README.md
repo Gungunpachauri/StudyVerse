@@ -24,17 +24,8 @@ Vite, React 19, TypeScript, Phaser 4, Zustand, Firebase (free Spark plan), Vites
 - `src/ui/`: React overlays (HUD, panels).
 - `src/net/`: Firebase sign-in and live sync.
 
-## Art
+## About this repository
 
-The game uses free pixel-art packs (credits in [`public/art/CREDITS.md`](public/art/CREDITS.md)). Their licences do not allow sharing the files, so the art is **not** in this repository and the game will not run from a fresh clone without it.
+Studyverse is a private game for two players. The code is public to show how it is built, feature by feature; it is not meant to be run by others. The art comes from free pixel-art packs whose licences do not allow sharing the files, so it is not included here (credits in [`public/art/CREDITS.md`](public/art/CREDITS.md)).
 
-## Running it locally
-
-```
-npm install
-npm run dev      # starts the game at http://localhost:5173
-npm test         # reward and game-rule tests
-npm run typecheck
-```
-
-Live play needs a Firebase project: put its web config in `.env.local` (see `src/net/firebase.ts` for the variable names) and publish `database.rules.json`.
+All rights reserved. You are welcome to read the code, but please do not copy or reuse it without permission.
