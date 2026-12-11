@@ -457,6 +457,50 @@ function drawGlow(): Pen {
   return p;
 }
 
+/** The warm wooden wall rooms sit in: vertical planks with a darker seam and a faint grain. Tiles seamlessly. */
+function drawBackdrop(): Pen {
+  const p = pen(32, 32);
+  p.R(0, 0, 32, 32, '#3d2415');
+  for (const x of [0, 16]) {
+    p.R(x, 0, 1, 32, '#2a170c');
+    p.R(x + 1, 0, 1, 32, '#4a2c19');
+  }
+  p.R(6, 4, 1, 9, '#452917');
+  p.R(11, 19, 1, 8, '#452917');
+  p.R(22, 2, 1, 7, '#452917');
+  p.R(27, 15, 1, 11, '#452917');
+  p.R(1, 22, 15, 1, '#2a170c');
+  p.R(17, 9, 15, 1, '#2a170c');
+  return p;
+}
+
+/**
+ * The study-time dimmer, multiplied over a room: white (no change) in the middle, stepping out through a few
+ * rings to an evening blue-violet. Drawn small with hard steps and scaled up, so the light falls off in pixel bands.
+ */
+function drawDimmer(): Pen {
+  const size = 384;
+  const p = pen(size, size);
+  const steps: [number, string][] = [
+    [192, '#463b66'],
+    [28, '#5f5180'],
+    [22, '#86759b'],
+    [16, '#b8a6b4'],
+    [11, '#ffffff'],
+  ];
+  const c = size / 2;
+  for (const [r, col] of steps) {
+    p.ctx.fillStyle = col;
+    for (let y = 0; y < size; y++) {
+      const dy = y + 0.5 - c;
+      if (Math.abs(dy) > r) continue;
+      const half = Math.round(Math.sqrt(r * r - dy * dy));
+      p.ctx.fillRect(c - half, y, half * 2, 1);
+    }
+  }
+  return p;
+}
+
 function drawWisp(): Pen {
   const p = pen(64, 40);
   const g = p.ctx.createRadialGradient(32, 20, 0, 32, 20, 30);
@@ -897,6 +941,8 @@ export function generateArt(scene: Phaser.Scene) {
   scene.textures.addCanvas('fence', drawFence().canvas);
   scene.textures.addCanvas('glow', drawGlow().canvas);
   scene.textures.addCanvas('wisp', drawWisp().canvas);
+  scene.textures.addCanvas('backdrop', drawBackdrop().canvas);
+  scene.textures.addCanvas('dimmer', drawDimmer().canvas);
   scene.textures.addCanvas('house-room', drawInterior(HOUSE_ROOM).canvas);
   scene.textures.addCanvas('library-room', drawInterior(LIBRARY_ROOM).canvas);
   addRoomItems(scene);

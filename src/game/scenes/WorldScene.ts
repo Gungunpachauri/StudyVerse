@@ -10,6 +10,9 @@ import { SEATS, sitDepth } from '../world/furniture';
 import { Bubble } from '../world/bubble';
 import { myLook, partnerLook, publishPose, together, type SceneName } from '../../net/together';
 
+/** The warm wall colour around rooms (matches the 'backdrop' texture). */
+const ROOM_BACKDROP = '#3d2415';
+
 export interface Interactable {
   x: number;
   y: number;
@@ -81,13 +84,22 @@ export abstract class WorldScene extends Phaser.Scene {
 
     const cam = this.cameras.main;
     cam.setRoundPixels(true);
-    cam.setBackgroundColor(this.fixedCamera() ? '#173847' : '#3f8fb3');
+    cam.setBackgroundColor(this.fixedCamera() ? ROOM_BACKDROP : '#3f8fb3');
+    if (this.fixedCamera()) {
+      // The wall the room sits in, so it reads as a room in a house rather than a picture on a background.
+      const pad = 2000;
+      this.add.tileSprite(-pad, -pad, worldW + pad * 2, worldH + pad * 2, 'backdrop').setOrigin(0).setDepth(-100000);
+      this.add.rectangle(worldW / 2, worldH / 2 + 3, worldW + 6, worldH + 6, 0x24140a, 0.55).setDepth(-99999);
+    }
     if (!this.fixedCamera()) {
       cam.setBounds(0, 0, worldW, worldH);
       cam.startFollow(this.player, true, 0.2, 0.2);
     }
-    cam.fadeIn(250, 23, 56, 71);
+    if (this.fixedCamera()) cam.fadeIn(250, 42, 26, 16);
+    else cam.fadeIn(250, 23, 56, 71);
     this.refitCamera(worldW, worldH);
+    // Starting or ending a session changes the bars on screen.
+    this.cleanups.push(gameStore.subscribe((s, prev) => !!s.active !== !!prev.active && this.refitCamera(worldW, worldH)));
     const onResize = () => this.fitZoom(worldW, worldH);
     this.scale.on('resize', onResize);
     this.cleanups.push(() => this.scale.off('resize', onResize));
@@ -104,6 +116,7 @@ export abstract class WorldScene extends Phaser.Scene {
     this.skyOverlay = this.add.rectangle(0, 0, 8000, 8000, 0xffffff).setScrollFactor(0).setDepth(9000).setBlendMode(Phaser.BlendModes.MULTIPLY);
     this.applySky();
     this.cleanups.push(gameStore.subscribe((s, prev) => s.settings.sky !== prev.settings.sky && this.applySky()));
+    this.setupStudyLight();
     this.time.addEvent({ delay: 60000, loop: true, callback: () => this.applySky() });
 
     this.events.once('shutdown', () => {
@@ -209,52 +222,54 @@ export abstract class WorldScene extends Phaser.Scene {
       cam.setZoom(Phaser.Math.Clamp(Math.floor(Math.min(width / 300, height / 190)), 2, 4));
       return;
     }
-    // Rooms are shown whole, centred in the space below the top bar or the timer card, when they fit at a
-    // readable size. On a narrow screen (a phone) that would make them tiny, so the camera follows the player.
-    const top = this.topInset();
-    const fit = Math.min((width - 16) / worldW, (height - top - 12) / worldH);
-    if (fit >= 2) {
-      this.roomView = null;
-      const z = Phaser.Math.Clamp(Math.floor(fit * 2) / 2, 1, 4);
-      cam.setZoom(z);
-      cam.centerOn(worldW / 2, worldH / 2 - top / (2 * z));
-      return;
-    }
-    const z = Phaser.Math.Clamp(Math.floor(Math.min(width / 190, (height - top) / 150)), 2, 4);
+    // Rooms are shown whole, like a diorama, centred in the space between the bars at the top and the bottom,
+    // with the warm wall (the backdrop) around them. Zoom goes in half steps so pixels stay even. Only when the
+    // whole room would be tiny (a phone held upright with the house) does the camera come in to 2x and follow you
+    // along the side that does not fit.
+    const { top, bottom } = this.insets();
+    const free = Math.max(100, height - top - bottom);
+    const fit = Math.min((width - 24) / worldW, (free - 24) / worldH);
+    const whole = Math.floor(fit * 2) / 2;
+    const z = this.wholeRoom() || whole >= 1.5 ? Phaser.Math.Clamp(whole, 1, 6) : 2;
     cam.setZoom(z);
-    this.roomView = { worldW, worldH, top, z };
+    this.roomView = { worldW, worldH, top, bottom, z };
     this.followRoom();
   }
 
+  /** Hook: show the whole room at once (the house while decorating). */
+  protected wholeRoom(): boolean {
+    return false;
+  }
   /** While a room is bigger than the screen: keep the player in view, never showing past the room's edges. */
-  private roomView: { worldW: number; worldH: number; top: number; z: number } | null = null;
+  private roomView: { worldW: number; worldH: number; top: number; bottom: number; z: number } | null = null;
   private followRoom() {
     const v = this.roomView;
     if (!v) return;
     const { width, height } = this.scale;
     const viewW = width / v.z;
-    const viewH = (height - v.top) / v.z;
+    const viewH = (height - v.top - v.bottom) / v.z;
     const pick = (p: number, world: number, view: number) => (world <= view ? world / 2 : Phaser.Math.Clamp(p, view / 2, world - view / 2));
     const x = pick(this.player.x, v.worldW, viewW);
-    const y = pick(this.player.y - 8, v.worldH, viewH);
-    // The visible area starts below the top bar, so its middle is lower than the camera's.
-    this.cameras.main.centerOn(x, y - v.top / (2 * v.z));
+    const y = pick(this.player.y - 12, v.worldH, viewH);
+    // The visible area sits between the bars, so its middle is off the camera's middle.
+    this.cameras.main.centerOn(x, y - (v.top - v.bottom) / (2 * v.z));
   }
 
-  /** Screen pixels at the top covered by React overlays (the top bar, or the focus timer card). */
-  private topInset(): number {
+  /** Screen pixels covered by React overlays along the top (the top bar) and the bottom (the timer card on phones). */
+  private insets(): { top: number; bottom: number } {
     const rect = this.game.canvas.getBoundingClientRect();
-    let bottom = rect.top;
+    let top = 0;
+    let bottom = 0;
     for (const sel of ['.focus-card', '.hud', '.tools']) {
       const el = document.querySelector(sel);
       if (!el) continue;
       const r = el.getBoundingClientRect();
-      // Only bars along the top count (on phones the timer card sits at the bottom).
-      if (r.height && r.top < rect.top + rect.height / 3) bottom = Math.max(bottom, r.bottom + 6);
+      if (!r.height) continue;
+      if (r.top < rect.top + rect.height / 3) top = Math.max(top, r.bottom + 6 - rect.top);
+      else if (r.bottom > rect.bottom - rect.height / 3) bottom = Math.max(bottom, rect.bottom - r.top + 6);
     }
-    return bottom - rect.top;
+    return { top, bottom };
   }
-
   /** Rooms that fit on screen use a fixed, centred camera. */
   protected fixedCamera(): boolean {
     return false;
@@ -264,6 +279,7 @@ export abstract class WorldScene extends Phaser.Scene {
   protected refitCamera(worldW: number, worldH: number) {
     this.fitZoom(worldW, worldH);
     this.time.delayedCall(60, () => this.fitZoom(worldW, worldH));
+    this.time.delayedCall(350, () => this.fitZoom(worldW, worldH));
   }
 
   protected applySky() {
@@ -280,6 +296,37 @@ export abstract class WorldScene extends Phaser.Scene {
   }
 
   protected onSky(_phase: SkyPhase) {}
+
+  /**
+   * While a session runs, the room fades to evening except for a pool of light around you (at the desk).
+   * The room's lamps and candles still glow on top. Rooms only.
+   */
+  private studyDim?: Phaser.GameObjects.Image;
+  private studyGlow?: Phaser.GameObjects.Image;
+  private setupStudyLight() {
+    if (!this.fixedCamera()) return;
+    this.studyDim = this.add.image(0, 0, 'dimmer').setScale(4).setDepth(8550).setBlendMode(Phaser.BlendModes.MULTIPLY).setAlpha(0);
+    this.studyGlow = this.add.image(0, 0, 'glow').setDisplaySize(90, 90).setDepth(9001).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0);
+    const show = (on: boolean, instant = false) => {
+      this.tweens.killTweensOf([this.studyDim!, this.studyGlow!]);
+      if (instant) {
+        this.studyDim!.setAlpha(on ? 1 : 0);
+        this.studyGlow!.setAlpha(on ? 0.3 : 0);
+        return;
+      }
+      this.tweens.add({ targets: this.studyDim, alpha: on ? 1 : 0, duration: 1200, ease: 'Sine.easeInOut' });
+      this.tweens.add({ targets: this.studyGlow, alpha: on ? 0.3 : 0, duration: 1200, ease: 'Sine.easeInOut' });
+    };
+    show(!!gameStore.getState().active, true);
+    this.cleanups.push(gameStore.subscribe((s, prev) => !!s.active !== !!prev.active && show(!!s.active)));
+  }
+  private followStudyLight() {
+    if (!this.studyDim || this.studyDim.alpha === 0) return;
+    const x = Math.round(this.player.x);
+    const y = Math.round(this.player.y - 14);
+    this.studyDim.setPosition(x, y);
+    this.studyGlow!.setPosition(x, y);
+  }
 
   protected addLight(x: number, y: number, size: number, alpha = 0.55) {
     const img = this.add.image(x, y, 'glow').setDisplaySize(size, size).setBlendMode(Phaser.BlendModes.ADD).setDepth(9001).setAlpha(alpha);
@@ -425,6 +472,7 @@ export abstract class WorldScene extends Phaser.Scene {
     });
     this.updatePartner(dt);
     this.followRoom();
+    this.followStudyLight();
     const lying = this.sitting && this.seatPose === 'lie';
     this.myBubble.follow(this.player.x, this.player.y - (lying ? 18 : PERSON.h), true);
     const pp = together.getState().partner?.pose;

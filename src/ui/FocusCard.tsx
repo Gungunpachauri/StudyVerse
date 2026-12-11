@@ -37,29 +37,32 @@ export function FocusCard() {
 
   return (
     <div className="focus-card" role="timer" aria-live="off">
-      <p className="focus-label" style={{ color: subject?.color }}>
-        {label}
+      <p className="focus-label">
+        <b style={{ color: subject?.color }}>{label}</b>
+        <span className="focus-power">{active.power === 'explore' ? 'Pip is exploring the mist' : 'Your garden is growing'}</span>
       </p>
-      <p className="focus-power">{active.power === 'explore' ? 'Pip is exploring the mist' : 'Your garden is growing'}</p>
-      <div className="focus-time">{formatClock(remainingSec)}</div>
-      <span className="bar">
-        <i style={{ width: `${Math.min(100, (done / active.plannedMin) * 100)}%`, background: subject?.color }} />
-      </span>
-      {paused && <p className="hint">Paused. Paused time does not count.</p>}
-      {!confirmEnd ? (
-        <div className="actions center">
-          {paused ? (
-            <button className="primary" onClick={() => game().resume()}>
-              Resume
+      <div className="focus-row">
+        <div className="focus-time">{formatClock(remainingSec)}</div>
+        <span className="bar">
+          <i style={{ width: `${Math.min(100, (done / active.plannedMin) * 100)}%`, background: subject?.color }} />
+        </span>
+        {!confirmEnd && (
+          <div className="actions">
+            {paused ? (
+              <button className="primary" onClick={() => game().resume()}>
+                Resume
+              </button>
+            ) : (
+              <button onClick={() => game().pause()}>Pause</button>
+            )}
+            <button className="ghost" onClick={() => setConfirmEnd(true)}>
+              End early
             </button>
-          ) : (
-            <button onClick={() => game().pause()}>Pause</button>
-          )}
-          <button className="ghost" onClick={() => setConfirmEnd(true)}>
-            End early
-          </button>
-        </div>
-      ) : (
+          </div>
+        )}
+      </div>
+      {paused && <p className="hint">Paused. Paused time does not count.</p>}
+      {confirmEnd && (
         <div className="confirm">
           <p>
             {kept >= REWARD.minRewardMin

@@ -186,7 +186,7 @@ export class LibraryScene extends WorldScene {
 
     if (!this.sitting && !this.leaving && Math.floor((this.player.y - 1) / TILE) >= DOOR.y) {
       this.leaving = true;
-      this.cameras.main.fadeOut(220, 23, 56, 71);
+      this.cameras.main.fadeOut(220, 42, 26, 16);
       this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start('Island', { from: 'library' }));
     }
 

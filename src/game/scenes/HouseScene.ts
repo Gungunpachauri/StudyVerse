@@ -244,6 +244,8 @@ export class HouseScene extends WorldScene {
   private setDecor(mode: DecorState['mode']) {
     this.decor = mode;
     this.frozen = mode !== 'off';
+    // Decorating needs the whole room in view; walking around fills the screen again.
+    this.refitCamera(W, H);
     this.emitDecor();
   }
 
@@ -351,6 +353,10 @@ export class HouseScene extends WorldScene {
     } else if (k === 'escape') this.endDecor();
   }
 
+  protected wholeRoom(): boolean {
+    return this.frozen;
+  }
+
   /** Fixed interactions plus seats on every placed piece we bought. */
   private refreshInteractables() {
     if (!this.fixedIts.length) return;
@@ -373,7 +379,7 @@ export class HouseScene extends WorldScene {
   private leave(to: 'Island' | 'Library') {
     if (this.leaving) return;
     this.leaving = true;
-    this.cameras.main.fadeOut(220, 23, 56, 71);
+    this.cameras.main.fadeOut(220, 42, 26, 16);
     this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start(to, { from: 'house' }));
   }
 
