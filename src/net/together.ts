@@ -24,6 +24,23 @@ export interface Pose {
   z?: number | null;
 }
 
+/** One chat line, shown in a bubble over the speaker's head for a few seconds. `at` is the sender's clock (ms). */
+export interface Said {
+  text: string;
+  at: number;
+}
+
+export const SAY_MAX = 80;
+/** Lines older than this when they arrive (a late reconnect, a reload) are not shown. */
+const SAY_FRESH_MS = 60_000;
+
+function cleanSaid(v: unknown): Said | null {
+  const s = v as Said | null;
+  if (!s || typeof s.text !== 'string' || typeof s.at !== 'number') return null;
+  const text = s.text.trim().slice(0, SAY_MAX);
+  return text ? { text, at: s.at } : null;
+}
+
 export interface Partner {
   uid: string;
   name: string;
@@ -31,15 +48,19 @@ export interface Partner {
   pose: Pose | null;
   /** Their chosen character, or null for their seat's default. */
   look: Look | null;
+  /** Their latest chat line, or null. */
+  say: Said | null;
 }
 
 interface TogetherState {
   me: Me | null;
   seat: Seat | null;
   partner: Partner | null;
+  /** My latest chat line (shown over my head even when playing alone). */
+  mySay: Said | null;
 }
 
-export const together = createStore<TogetherState>(() => ({ me: null, seat: null, partner: null }));
+export const together = createStore<TogetherState>(() => ({ me: null, seat: null, partner: null, mySay: null }));
 
 // Development only: lets a test fake a partner from the browser console (window.__together.setState(...)).
 if (import.meta.env.DEV) (window as unknown as { __together: typeof together }).__together = together;
@@ -86,7 +107,7 @@ export function startTogether(me: Me, seat: Seat) {
         together.setState({ partner: null });
         return;
       }
-      together.setState({ partner: { uid, name: 'Partner', online: false, pose: null, look: null } });
+      together.setState({ partner: { uid, name: 'Partner', online: false, pose: null, look: null, say: null } });
       const patch = (p: Partial<Partner>) => {
         const cur = together.getState().partner;
         if (cur?.uid === uid) together.setState({ partner: { ...cur, ...p } });
@@ -96,6 +117,10 @@ export function startTogether(me: Me, seat: Seat) {
         onValue(ref(db, `players/${uid}/presence/online`), (s) => patch({ online: s.val() === true })),
         onValue(ref(db, `players/${uid}/pose`), (s) => patch({ pose: s.val() as Pose | null })),
         onValue(ref(db, `players/${uid}/profile/look`), (s) => patch({ look: isLook(s.val()) ? (s.val() as Look) : null })),
+        onValue(ref(db, `players/${uid}/say`), (s) => {
+          const said = cleanSaid(s.val());
+          patch({ say: said && Math.abs(Date.now() - said.at) < SAY_FRESH_MS ? said : null });
+        }),
       );
     }),
   );
@@ -141,7 +166,7 @@ export function stopTogether() {
   subs = [];
   const me = together.getState().me;
   if (me && db) set(ref(db, `players/${me.uid}/presence`), { online: false, lastSeen: serverTimestamp() }).catch(() => {});
-  together.setState({ me: null, seat: null, partner: null });
+  together.setState({ me: null, seat: null, partner: null, mySay: null });
 }
 
 // Pose publishing: only when something changed, at most every 120 ms, plus a final update when stopping.
@@ -185,4 +210,12 @@ export function myLook(): Look {
 export function partnerLook(): Look {
   const s = together.getState();
   return s.partner?.look ?? DEFAULT_LOOK[s.seat === 'two' ? 'one' : 'two'];
+}
+/** Say something: a bubble over my head here, and over my character on my partner's screen. */
+export function say(raw: string) {
+  const said = cleanSaid({ text: raw, at: Date.now() });
+  if (!said) return;
+  together.setState({ mySay: said });
+  const me = together.getState().me;
+  if (me && db) set(ref(db, `players/${me.uid}/say`), said).catch(() => {});
 }

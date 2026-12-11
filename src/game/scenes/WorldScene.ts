@@ -7,6 +7,7 @@ import { ensurePerson, personAnim, personKey, seatAnim } from '../art/people';
 import { DEFAULT_LOOK, isSeatPose, PERSON, type Look, type SeatPose } from '../../logic/people';
 import { roomItemSize, type RoomItem } from '../art/generate';
 import { SEATS, sitDepth } from '../world/furniture';
+import { Bubble } from '../world/bubble';
 import { myLook, partnerLook, publishPose, together, type SceneName } from '../../net/together';
 
 export interface Interactable {
@@ -50,6 +51,8 @@ export abstract class WorldScene extends Phaser.Scene {
   private partnerKey = '';
   private partner!: Phaser.GameObjects.Sprite;
   private partnerTag!: Phaser.GameObjects.Text;
+  private myBubble!: Bubble;
+  private partnerBubble!: Bubble;
 
   protected setupWorld(worldW: number, worldH: number, spawnX: number, spawnY: number, dir: Dir) {
     this.dir = dir;
@@ -62,6 +65,16 @@ export abstract class WorldScene extends Phaser.Scene {
     this.player.setCollideWorldBounds(true);
     this.player.play(personAnim(this.myKey, 'idle', dir));
     this.setupPartner();
+    // Chat: a bubble over whoever just said something.
+    this.myBubble = new Bubble(this);
+    this.partnerBubble = new Bubble(this);
+    this.cleanups.push(
+      together.subscribe((s, prev) => {
+        if (s.mySay && s.mySay !== prev.mySay) this.myBubble.say(s.mySay.text);
+        const said = s.partner?.say;
+        if (said && said.at !== prev.partner?.say?.at) this.partnerBubble.say(said.text);
+      }),
+    );
 
     this.pip = this.add.sprite(spawnX - (dir === 'up' ? 0 : 14), spawnY + (dir === 'up' ? 10 : 0), 'pip', 0).setOrigin(0.5, 1);
     this.trail = [];
@@ -380,6 +393,11 @@ export abstract class WorldScene extends Phaser.Scene {
       z: this.furnSeat ? this.furnSeat.depth : null,
     });
     this.updatePartner(dt);
+    const lying = this.sitting && this.seatPose === 'lie';
+    this.myBubble.follow(this.player.x, this.player.y - (lying ? 18 : PERSON.h), true);
+    const pp = together.getState().partner?.pose;
+    this.partnerBubble.follow(this.partner.x, this.partnerTag.y - 9, this.partner.visible && !!pp);
+
     const last = this.trail[this.trail.length - 1];
     if (!last || Math.hypot(last.x - this.player.x, last.y - this.player.y) > 2) {
       this.trail.push({ x: this.player.x, y: this.player.y });

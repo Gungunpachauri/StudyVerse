@@ -887,3 +887,34 @@ select {
   flex-shrink: 0;
 }
 
+/* Chat: one line to type, just above the bottom message strip. */
+.chat-box {
+  position: absolute;
+  left: 50%;
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 52px);
+  transform: translateX(-50%);
+  width: min(460px, calc(100% - 24px));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px;
+  background: var(--parchment);
+  border: 2px solid var(--wood);
+  border-radius: 10px;
+  box-shadow: 0 3px 0 var(--wood);
+  z-index: 30;
+}
+.chat-box input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  padding: 6px 8px;
+  border: 2px solid var(--wood);
+  border-radius: 6px;
+  background: #fffdf6;
+}
+.chat-box small {
+  width: 100%;
+  color: var(--muted);
+  font-size: 12px;
+}
