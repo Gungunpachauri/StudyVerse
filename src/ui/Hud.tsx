@@ -5,6 +5,7 @@ import { levelFromXp, levelProgress } from '../logic/rewards';
 import { game, minutesOn, useGame } from '../store/store';
 import type { SkyMode } from '../store/types';
 import { Account } from './Account';
+import { Joystick } from './Joystick';
 
 const SKY_LABEL: Record<SkyMode, string> = { auto: 'Sky: real time', day: 'Sky: day', dusk: 'Sky: dusk', night: 'Sky: night' };
 const SKY_NEXT: Record<SkyMode, SkyMode> = { auto: 'day', day: 'dusk', dusk: 'night', night: 'auto' };
@@ -17,6 +18,8 @@ export function Hud({ onStudy, onJournal, onLook, onMap, onDecorate, onChat }: {
   const goal = useGame((s) => s.settings.dailyGoalMin);
   const today = useGame((s) => minutesOn(s.sessions, dayKey(Date.now())));
   const focusing = useGame((s) => !!s.active);
+  // Phones: the tools fold into a menu.
+  const [menu, setMenu] = useState(false);
 
   if (focusing) return null;
   return (
@@ -35,10 +38,21 @@ export function Hud({ onStudy, onJournal, onLook, onMap, onDecorate, onChat }: {
           Today <b>{today}</b>/{goal} min
         </span>
       </div>
-      <div className="tools">
+      <div className={`tools${menu ? ' open' : ''}`}>
         <button className="primary" onClick={onStudy}>
           Study now
         </button>
+        <button className="menu-toggle" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
+          {menu ? 'Close' : 'Menu'}
+        </button>
+        <div
+          className="tool-list"
+          onClick={(e) => {
+            // Picking a tool closes the menu (the account button opens its own options instead).
+            const b = (e.target as HTMLElement).closest('button');
+            if (b && !b.closest('.account')) setMenu(false);
+          }}
+        >
         <button onClick={onJournal}>Journal</button>
         <button onClick={onLook}>Character</button>
         {onDecorate && <button onClick={onDecorate}>Decorate</button>}
@@ -52,11 +66,15 @@ export function Hud({ onStudy, onJournal, onLook, onMap, onDecorate, onChat }: {
           {SKY_LABEL[sky]}
         </button>
         <Account />
+        </div>
       </div>
       {touch && (
-        <button className="act" aria-label="Interact" onClick={() => bus.emit('act')}>
-          Act
-        </button>
+        <>
+          <Joystick />
+          <button className="act" aria-label="Interact" onClick={() => bus.emit('act')}>
+            Act
+          </button>
+        </>
       )}
     </>
   );

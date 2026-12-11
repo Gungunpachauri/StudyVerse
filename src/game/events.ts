@@ -63,3 +63,6 @@ export const bus = {
     handlers.get(event)?.forEach((fn) => (fn as Handler<unknown>)(payload[0]));
   },
 };
+
+/** The on-screen joystick on touch screens: a direction with length 0..1, read by the scenes every frame. */
+export const stick = { x: 0, y: 0 };

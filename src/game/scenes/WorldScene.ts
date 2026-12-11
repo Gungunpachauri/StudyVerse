@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { bus, isUiBlocking, whereAmI } from '../events';
+import { bus, isUiBlocking, stick, whereAmI } from '../events';
 import { gameStore } from '../../store/store';
 import { levelFromXp } from '../../logic/rewards';
 import { skyPhase, SKY_TINT, type SkyPhase } from '../sky';
@@ -209,23 +209,50 @@ export abstract class WorldScene extends Phaser.Scene {
       cam.setZoom(Phaser.Math.Clamp(Math.floor(Math.min(width / 300, height / 190)), 2, 4));
       return;
     }
-    // Small rooms are shown whole, centred in the space below the top bar or the timer card.
+    // Rooms are shown whole, centred in the space below the top bar or the timer card, when they fit at a
+    // readable size. On a narrow screen (a phone) that would make them tiny, so the camera follows the player.
     const top = this.topInset();
     const fit = Math.min((width - 16) / worldW, (height - top - 12) / worldH);
-    const z = Phaser.Math.Clamp(Math.floor(fit * 2) / 2, 1, 4);
+    if (fit >= 2) {
+      this.roomView = null;
+      const z = Phaser.Math.Clamp(Math.floor(fit * 2) / 2, 1, 4);
+      cam.setZoom(z);
+      cam.centerOn(worldW / 2, worldH / 2 - top / (2 * z));
+      return;
+    }
+    const z = Phaser.Math.Clamp(Math.floor(Math.min(width / 190, (height - top) / 150)), 2, 4);
     cam.setZoom(z);
-    cam.centerOn(worldW / 2, worldH / 2 - top / (2 * z));
+    this.roomView = { worldW, worldH, top, z };
+    this.followRoom();
+  }
+
+  /** While a room is bigger than the screen: keep the player in view, never showing past the room's edges. */
+  private roomView: { worldW: number; worldH: number; top: number; z: number } | null = null;
+  private followRoom() {
+    const v = this.roomView;
+    if (!v) return;
+    const { width, height } = this.scale;
+    const viewW = width / v.z;
+    const viewH = (height - v.top) / v.z;
+    const pick = (p: number, world: number, view: number) => (world <= view ? world / 2 : Phaser.Math.Clamp(p, view / 2, world - view / 2));
+    const x = pick(this.player.x, v.worldW, viewW);
+    const y = pick(this.player.y - 8, v.worldH, viewH);
+    // The visible area starts below the top bar, so its middle is lower than the camera's.
+    this.cameras.main.centerOn(x, y - v.top / (2 * v.z));
   }
 
   /** Screen pixels at the top covered by React overlays (the top bar, or the focus timer card). */
   private topInset(): number {
-    const canvasTop = this.game.canvas.getBoundingClientRect().top;
-    let bottom = canvasTop;
+    const rect = this.game.canvas.getBoundingClientRect();
+    let bottom = rect.top;
     for (const sel of ['.focus-card', '.hud', '.tools']) {
       const el = document.querySelector(sel);
-      if (el) bottom = Math.max(bottom, el.getBoundingClientRect().bottom + 6);
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      // Only bars along the top count (on phones the timer card sits at the bottom).
+      if (r.height && r.top < rect.top + rect.height / 3) bottom = Math.max(bottom, r.bottom + 6);
     }
-    return bottom - canvasTop;
+    return bottom - rect.top;
   }
 
   /** Rooms that fit on screen use a fixed, centred camera. */
@@ -344,7 +371,7 @@ export abstract class WorldScene extends Phaser.Scene {
 
     if (this.sitting && !isUiBlocking()) {
       const k = this.keys;
-      if ([k.LEFT, k.RIGHT, k.UP, k.DOWN, k.A, k.D, k.W, k.S].some((key) => key.isDown)) this.standUp();
+      if ([k.LEFT, k.RIGHT, k.UP, k.DOWN, k.A, k.D, k.W, k.S].some((key) => key.isDown) || Math.hypot(stick.x, stick.y) > 0.4) this.standUp();
     }
     if (!this.sitting && !this.frozen && !isUiBlocking()) {
       const k = this.keys;
@@ -352,6 +379,10 @@ export abstract class WorldScene extends Phaser.Scene {
       if (k.RIGHT.isDown || k.D.isDown) vx += 1;
       if (k.UP.isDown || k.W.isDown) vy -= 1;
       if (k.DOWN.isDown || k.S.isDown) vy += 1;
+      if (!vx && !vy && Math.hypot(stick.x, stick.y) > 0.2) {
+        vx = stick.x;
+        vy = stick.y;
+      }
       if (vx || vy) this.target = null;
       else if (this.target) {
         const dx = this.target.x - this.player.x;
@@ -393,6 +424,7 @@ export abstract class WorldScene extends Phaser.Scene {
       z: this.furnSeat ? this.furnSeat.depth : null,
     });
     this.updatePartner(dt);
+    this.followRoom();
     const lying = this.sitting && this.seatPose === 'lie';
     this.myBubble.follow(this.player.x, this.player.y - (lying ? 18 : PERSON.h), true);
     const pp = together.getState().partner?.pose;

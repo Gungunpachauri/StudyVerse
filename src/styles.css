@@ -737,22 +737,117 @@ select {
   }
 }
 
+/* The tools fold into a menu only on phones (see the media query). */
+.menu-toggle {
+  display: none;
+}
+
+.tool-list {
+  display: contents;
+}
+
+/* Thumb joystick on touch screens (bottom left; Act is bottom right). */
+.joystick {
+  position: absolute;
+  left: max(18px, env(safe-area-inset-left));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  width: 110px;
+  height: 110px;
+  border-radius: 50%;
+  background: rgba(255, 248, 230, 0.35);
+  border: 3px solid rgba(92, 60, 40, 0.55);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.joystick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 48px;
+  height: 48px;
+  margin: -24px 0 0 -24px;
+  border-radius: 50%;
+  background: var(--parchment);
+  border: 3px solid var(--wood);
+  box-shadow: 0 3px 0 var(--wood);
+  pointer-events: none;
+}
+
 @media (max-width: 760px) {
   .hud {
     max-width: calc(100% - 20px);
   }
 
+  /* Phones: the stats on the left, a Menu button on the right; Study now sits at the bottom between the
+     joystick and the Act button, where the thumbs are. */
+  .hud {
+    max-width: calc(100% - 110px);
+    gap: 4px;
+  }
+
+  .pill {
+    font-size: 12px;
+    padding: 2px 6px;
+    border-width: 2px;
+  }
+
   .tools {
-    top: auto;
-    right: auto;
-    left: max(10px, env(safe-area-inset-left));
-    bottom: max(12px, env(safe-area-inset-bottom));
+    max-width: none;
+    flex-wrap: nowrap;
+  }
+
+  .menu-toggle {
+    display: inline-block;
+  }
+
+  .tools > .primary {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: max(30px, env(safe-area-inset-bottom));
+    white-space: nowrap;
+  }
+
+  .tool-list {
+    display: none;
+  }
+
+  .tools.open .tool-list {
+    display: flex;
+    flex-direction: column;
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    min-width: 190px;
+    max-height: calc(100vh - 200px);
+    overflow-y: auto;
+    gap: 6px;
+    padding: 10px;
+    background: var(--parchment);
+    border: 3px solid var(--wood);
+    border-radius: 8px;
+    box-shadow: 0 4px 0 var(--wood);
+    z-index: 20;
+  }
+
+  .tool-list > button,
+  .tool-list .account > button {
+    width: 100%;
+  }
+
+  .tool-list .account-menu {
+    position: static;
+    margin-top: 6px;
+    box-shadow: none;
   }
 
   .say {
-    bottom: 74px;
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 120px);
     max-width: calc(100% - 24px);
   }
+
 
   .focus-card {
     top: auto;
@@ -917,4 +1012,12 @@ select {
   width: 100%;
   color: var(--muted);
   font-size: 12px;
+}
+
+/* Phones: keep the bars above the joystick and the Act button. */
+@media (max-width: 760px) {
+  .decor-bar,
+  .chat-box {
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 120px);
+  }
 }
