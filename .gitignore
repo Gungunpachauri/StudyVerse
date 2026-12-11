@@ -16,3 +16,6 @@ CLAUDE.md
 .claude/
 studyverse-demo.html
 docs/art-packs.html
+# Firebase: which project to deploy to (kept private), and the CLI's cache
+.firebaserc
+.firebase/
