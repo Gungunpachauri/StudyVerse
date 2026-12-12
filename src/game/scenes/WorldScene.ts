@@ -1,14 +1,30 @@
 import Phaser from 'phaser';
 import { bus, isUiBlocking, stick, whereAmI } from '../events';
-import { gameStore } from '../../store/store';
+import { gameStore, subjectById } from '../../store/store';
+import { setStudyPlace, type StudyPlace } from '../studyPlace';
 import { levelFromXp } from '../../logic/rewards';
 import { skyPhase, SKY_TINT, type SkyPhase } from '../sky';
-import { ensurePerson, personAnim, personKey, seatAnim } from '../art/people';
+import { ensurePerson, PERSON_K, PERSON_SCALE, personAnim, personKey, seatAnim } from '../art/people';
 import { DEFAULT_LOOK, isSeatPose, PERSON, type Look, type SeatPose } from '../../logic/people';
 import { roomItemSize, type RoomItem } from '../art/generate';
 import { SEATS, sitDepth } from '../world/furniture';
 import { Bubble } from '../world/bubble';
-import { myLook, partnerLook, publishPose, together, type SceneName } from '../../net/together';
+import { myLook, publishPose, together, type SceneName } from '../../net/together';
+import { peers, someoneSittingAt, type Peer } from '../../net/peers';
+import { publishHere, setPlace } from '../../net/townLive';
+import { townsEnabled } from '../../net/town';
+
+/** Someone else drawn in this place: their character, name tag and chat bubble. */
+interface PeerView {
+  sprite: Phaser.GameObjects.Sprite;
+  tag: Phaser.GameObjects.Text;
+  bubble: Bubble;
+  key: string;
+  /** The look being loaded, so it is asked for once. */
+  wanted: string;
+  lastSay: number;
+  placed: boolean;
+}
 
 /** The warm wall colour around rooms (matches the 'backdrop' texture). */
 const ROOM_BACKDROP = '#3d2415';
@@ -21,6 +37,8 @@ export interface Interactable {
   act(): void;
   /** Return false to hide it for now. */
   when?(): boolean;
+  /** A seat you can study at: starting a session nearby sits you here. */
+  seat?: boolean;
 }
 
 type Dir = 'down' | 'left' | 'right' | 'up';
@@ -39,6 +57,10 @@ export abstract class WorldScene extends Phaser.Scene {
   protected seatPose: SeatPose = 'desk';
   /** While on a piece of furniture: where to stand up to, and the depth to draw at. */
   private furnSeat: { standX: number; standY: number; depth: number } | null = null;
+  /** Studying right here (any seat but the library's desks, which LibraryScene runs itself). */
+  protected studying = false;
+  private studyMote = 0;
+  private lockToastAt = 0;
   protected pipAway = false;
   protected phase: SkyPhase = 'day';
   protected glows: Phaser.GameObjects.Image[] = [];
@@ -50,34 +72,32 @@ export abstract class WorldScene extends Phaser.Scene {
   private skyOverlay!: Phaser.GameObjects.Rectangle;
   private cleanups: (() => void)[] = [];
   /** Texture keys of the two characters currently drawn. */
-  private myKey = '';
-  private partnerKey = '';
-  private partner!: Phaser.GameObjects.Sprite;
-  private partnerTag!: Phaser.GameObjects.Text;
+  protected myKey = '';
+  private views = new Map<string, PeerView>();
   private myBubble!: Bubble;
-  private partnerBubble!: Bubble;
 
   protected setupWorld(worldW: number, worldH: number, spawnX: number, spawnY: number, dir: Dir) {
     this.dir = dir;
     this.physics.world.setBounds(0, 0, worldW, worldH);
 
     this.myKey = this.readyKey(myLook());
-    this.player = this.physics.add.sprite(spawnX, spawnY, this.myKey, 0).setOrigin(0.5, 1);
+    this.player = this.physics.add.sprite(spawnX, spawnY, this.myKey, 0).setOrigin(0.5, 1).setScale(PERSON_SCALE);
+    // The body is in texture pixels (scaled with the sprite): 8x5 world pixels at the feet either way.
+    const K = PERSON_K;
     const body = this.player.body as Phaser.Physics.Arcade.Body;
-    body.setSize(8, 5).setOffset((PERSON.w - 8) / 2, PERSON.h - 7);
+    body.setSize(8 * K, 5 * K).setOffset(((PERSON.w - 8) / 2) * K, (PERSON.h - 7) * K);
     this.player.setCollideWorldBounds(true);
     this.player.play(personAnim(this.myKey, 'idle', dir));
-    this.setupPartner();
-    // Chat: a bubble over whoever just said something.
+    this.setupPeers();
+    // Chat: a bubble over my head when I say something (the others' bubbles are in their views).
     this.myBubble = new Bubble(this);
-    this.partnerBubble = new Bubble(this);
     this.cleanups.push(
       together.subscribe((s, prev) => {
         if (s.mySay && s.mySay !== prev.mySay) this.myBubble.say(s.mySay.text);
-        const said = s.partner?.say;
-        if (said && said.at !== prev.partner?.say?.at) this.partnerBubble.say(said.text);
       }),
     );
+    // Towns: entering a scene is entering its place.
+    if (townsEnabled) setPlace(this.placeName());
 
     this.pip = this.add.sprite(spawnX - (dir === 'up' ? 0 : 14), spawnY + (dir === 'up' ? 10 : 0), 'pip', 0).setOrigin(0.5, 1);
     this.trail = [];
@@ -91,10 +111,7 @@ export abstract class WorldScene extends Phaser.Scene {
       this.add.tileSprite(-pad, -pad, worldW + pad * 2, worldH + pad * 2, 'backdrop').setOrigin(0).setDepth(-100000);
       this.add.rectangle(worldW / 2, worldH / 2 + 3, worldW + 6, worldH + 6, 0x24140a, 0.55).setDepth(-99999);
     }
-    if (!this.fixedCamera()) {
-      cam.setBounds(0, 0, worldW, worldH);
-      cam.startFollow(this.player, true, 0.2, 0.2);
-    }
+    this.cam = { x: spawnX, y: spawnY - 12, leadX: 0, leadY: 0, lookX: 0, lookY: 0, snap: true };
     if (this.fixedCamera()) cam.fadeIn(250, 42, 26, 16);
     else cam.fadeIn(250, 23, 56, 71);
     this.refitCamera(worldW, worldH);
@@ -109,8 +126,19 @@ export abstract class WorldScene extends Phaser.Scene {
     kb.on('keydown', this.onKey, this);
     this.cleanups.push(() => kb.off('keydown', this.onKey, this));
 
-    this.input.on('pointerdown', this.onPointer, this);
+    this.input.on('pointerdown', this.onPointerDown, this);
+    this.input.on('pointermove', this.onPointerMove, this);
+    this.input.on('pointerup', this.onPointerUp, this);
+    // The mouse wheel zooms in and out a step at a time.
+    const onWheel = (_p: unknown, _o: unknown, _dx: number, dy: number) => {
+      if (isUiBlocking() || this.frozen) return;
+      this.zoomBias = Phaser.Math.Clamp(this.zoomBias + (dy > 0 ? -1 : 1), this.fixedCamera() ? 0 : -1, 3);
+      this.fitZoom(worldW, worldH);
+    };
+    this.input.on('wheel', onWheel);
+    this.cleanups.push(() => this.input.off('wheel', onWheel));
     this.cleanups.push(bus.on('act', () => this.tryInteract()));
+    this.cleanups.push(bus.on('go-home', () => this.goHome()));
 
     // Day and night: a full-screen tint multiplied over the world, and additive glows for lights.
     this.skyOverlay = this.add.rectangle(0, 0, 8000, 8000, 0xffffff).setScrollFactor(0).setDepth(9000).setBlendMode(Phaser.BlendModes.MULTIPLY);
@@ -122,7 +150,9 @@ export abstract class WorldScene extends Phaser.Scene {
     this.events.once('shutdown', () => {
       this.cleanups.forEach((fn) => fn());
       this.cleanups = [];
-      this.input.off('pointerdown', this.onPointer, this);
+      this.input.off('pointerdown', this.onPointerDown, this);
+      this.input.off('pointermove', this.onPointerMove, this);
+      this.input.off('pointerup', this.onPointerUp, this);
       bus.emit('prompt', '');
     });
   }
@@ -131,8 +161,14 @@ export abstract class WorldScene extends Phaser.Scene {
     this.cleanups.push(fn);
   }
 
-  private sceneName(): SceneName {
-    return this.scene.key === 'Library' ? 'library' : this.scene.key === 'House' ? 'house' : 'island';
+  protected sceneName(): SceneName {
+    return this.scene.key === 'Library' ? 'library' : this.scene.key === 'House' ? 'house' : this.scene.key === 'Cafe' ? 'cafe' : 'island';
+  }
+
+  /** The town place this scene is (towns only): street, library, cafe, or a house. */
+  protected placeName(): string {
+    const n = this.sceneName();
+    return n === 'island' ? 'street' : n;
   }
 
   /** A texture that is ready now: the look itself once loaded, otherwise a preloaded default. */
@@ -141,88 +177,142 @@ export abstract class WorldScene extends Phaser.Scene {
     return this.textures.exists(key) ? key : personKey(DEFAULT_LOOK.one);
   }
 
-  /** Load any look not loaded yet, then swap the sprites over to the chosen looks. */
-  private refreshLooks() {
-    const swap = (look: Look, apply: (key: string) => void) =>
-      ensurePerson(this.game, look)
-        .then((key) => this.sys.isActive() && apply(key))
-        .catch((e) => console.warn('[studyverse] character', e));
-    swap(myLook(), (key) => {
-      if (key !== personKey(myLook()) || key === this.myKey) return;
-      this.myKey = key;
-      this.player.setTexture(key, this.sitting ? PERSON.sit : 0);
-      if (this.furnSeat) this.player.play(seatAnim(key, this.seatPose));
-      else if (!this.sitting) this.player.play(personAnim(key, 'idle', this.dir));
-    });
-    swap(partnerLook(), (key) => {
-      if (key !== personKey(partnerLook())) return;
-      this.partnerKey = key;
-      this.partner.setTexture(key, 0);
-    });
+  /** Load my look if it is not loaded yet, then swap my sprite over to it. */
+  private refreshMyLook() {
+    ensurePerson(this.game, myLook())
+      .then((key) => {
+        if (!this.sys.isActive() || key !== personKey(myLook()) || key === this.myKey) return;
+        this.myKey = key;
+        this.player.setTexture(key, 0);
+        if (this.sitting) this.player.play(seatAnim(key, this.seatPose));
+        else this.player.play(personAnim(key, 'idle', this.dir));
+      })
+      .catch((e) => console.warn('[studyverse] character', e));
   }
 
-  /** The partner's character: shown only while they are online and in the same place. */
-  private setupPartner() {
-    this.partnerKey = this.readyKey(partnerLook());
-    this.partner = this.add.sprite(0, 0, this.partnerKey, 0).setOrigin(0.5, 1).setVisible(false);
-    this.partnerTag = this.add
-      .text(0, 0, '', { fontFamily: 'Pixelify Sans, sans-serif', fontSize: '8px', color: '#ffffff', stroke: '#5c4e92', strokeThickness: 2 })
+  /** The other people here: the partner on the island, everyone in the same place in a town. */
+  private setupPeers() {
+    this.views = new Map();
+    this.cleanups.push(
+      together.subscribe((s, prev) => {
+        if (s.seat !== prev.seat) this.refreshMyLook();
+        const p = s.partner;
+        if (!townsEnabled && p?.online && !prev.partner?.online) bus.emit('toast', `${p.name.split(' ')[0]} is here!`);
+      }),
+      gameStore.subscribe((s, prev) => s.look !== prev.look && this.refreshMyLook()),
+      () => {
+        this.views.forEach((v) => this.dropView(v));
+        this.views.clear();
+      },
+    );
+    this.refreshMyLook();
+  }
+
+  private makeView(p: Peer): PeerView {
+    const key = this.readyKey(p.look);
+    const sprite = this.add.sprite(p.pose?.x ?? 0, p.pose?.y ?? 0, key, 0).setOrigin(0.5, 1).setScale(PERSON_SCALE).setVisible(false);
+    const tag = this.add
+      .text(0, 0, p.name.split(' ')[0], { fontFamily: 'Pixelify Sans, sans-serif', fontSize: '8px', color: '#ffffff', stroke: '#5c4e92', strokeThickness: 2 })
       .setOrigin(0.5, 1)
       .setResolution(4)
       .setDepth(8500)
       .setVisible(false);
-    let placed = false;
-    this.cleanups.push(
-      together.subscribe((s, prev) => {
-        if (s.seat !== prev.seat || s.partner?.look !== prev.partner?.look || s.partner?.uid !== prev.partner?.uid) this.refreshLooks();
-        const p = s.partner;
-        if (p?.online && !prev.partner?.online) {
-          bus.emit('toast', `${p.name.split(' ')[0]} is here!`);
-          placed = false;
-        }
-        if (!p?.online) placed = false;
-        this.partnerTag.setText(p ? p.name.split(' ')[0] : '');
-        // Jump straight to the first known position instead of sliding across the map.
-        if (p?.online && p.pose && !placed) {
-          this.partner.setPosition(p.pose.x, p.pose.y);
-          placed = true;
-        }
-      }),
-      gameStore.subscribe((s, prev) => s.look !== prev.look && this.refreshLooks()),
-    );
-    this.refreshLooks();
+    return { sprite, tag, bubble: new Bubble(this), key, wanted: key, lastSay: p.say?.at ?? 0, placed: false };
   }
 
-  private updatePartner(dt: number) {
-    const p = together.getState().partner;
-    const pose = p?.online ? p.pose : null;
-    const here = !!pose && pose.scene === this.sceneName();
-    this.partner.setVisible(here);
-    this.partnerTag.setVisible(here);
-    if (!pose || !here) return;
-    const dx = pose.x - this.partner.x;
-    const dy = pose.y - this.partner.y;
-    const d = Math.hypot(dx, dy);
-    if (d > 80) this.partner.setPosition(pose.x, pose.y);
-    else if (d > 0.5) {
-      const step = Math.min(d, SPEED * 1.5 * dt);
-      this.partner.x += (dx / d) * step;
-      this.partner.y += (dy / d) * step;
+  private dropView(v: PeerView) {
+    v.sprite.destroy();
+    v.tag.destroy();
+    v.bubble.destroy();
+  }
+
+  private updatePeers(dt: number) {
+    const list = peers.getState().list;
+    const scene = this.sceneName();
+    const seen = new Set<string>();
+    for (const p of list) {
+      seen.add(p.uid);
+      let v = this.views.get(p.uid);
+      if (!v) {
+        v = this.makeView(p);
+        this.views.set(p.uid, v);
+        // A chat line said just before I arrived is not replayed.
+      }
+      // Their look: swap once it is loaded.
+      const want = personKey(p.look);
+      if (want !== v.key && want !== v.wanted) {
+        v.wanted = want;
+        const view = v;
+        ensurePerson(this.game, p.look)
+          .then((key) => {
+            if (!this.sys.isActive() || !view.sprite.active || key !== view.wanted) return;
+            view.key = key;
+            view.sprite.setTexture(key, 0);
+          })
+          .catch((e) => console.warn('[studyverse] character', e));
+      }
+      if (v.tag.text !== p.name.split(' ')[0]) v.tag.setText(p.name.split(' ')[0]);
+      if (p.say && p.say.at !== v.lastSay) {
+        v.lastSay = p.say.at;
+        v.bubble.say(p.say.text);
+      }
+      const pose = p.pose;
+      const here = !!pose && pose.scene === scene;
+      v.sprite.setVisible(here);
+      v.tag.setVisible(here);
+      if (!pose || !here) {
+        v.placed = false;
+        v.bubble.follow(v.sprite.x, v.tag.y - 9, false);
+        continue;
+      }
+      const dx = pose.x - v.sprite.x;
+      const dy = pose.y - v.sprite.y;
+      const d = Math.hypot(dx, dy);
+      // Jump straight to the first known position instead of sliding across the map.
+      if (!v.placed || d > 80) {
+        v.sprite.setPosition(pose.x, pose.y);
+        v.placed = true;
+      } else if (d > 0.5) {
+        const step = Math.min(d, SPEED * 1.5 * dt);
+        v.sprite.x += (dx / d) * step;
+        v.sprite.y += (dy / d) * step;
+      }
+      if (v.key === v.wanted || this.textures.exists(v.key)) {
+        if (pose.sitting) v.sprite.play(seatAnim(v.key, isSeatPose(pose.seat) ? pose.seat : 'desk'), true);
+        else v.sprite.play(personAnim(v.key, pose.moving || d > 2 ? 'walk' : 'idle', pose.dir), true);
+      }
+      v.sprite.setDepth(pose.sitting && typeof pose.z === 'number' ? pose.z : v.sprite.y);
+      v.tag.setPosition(v.sprite.x, v.sprite.y - (pose.sitting && pose.seat === 'lie' ? 18 : PERSON.h));
+      v.bubble.follow(v.sprite.x, v.tag.y - 9, true);
     }
-    if (pose.sitting) this.partner.play(seatAnim(this.partnerKey, isSeatPose(pose.seat) ? pose.seat : 'desk'), true);
-    else this.partner.play(personAnim(this.partnerKey, pose.moving || d > 2 ? 'walk' : 'idle', pose.dir), true);
-    this.partner.setDepth(pose.sitting && typeof pose.z === 'number' ? pose.z : this.partner.y);
-    this.partnerTag.setPosition(this.partner.x, this.partner.y - (pose.sitting && pose.seat === 'lie' ? 18 : PERSON.h));
+    for (const [uid, v] of this.views)
+      if (!seen.has(uid)) {
+        this.dropView(v);
+        this.views.delete(uid);
+      }
   }
 
   private fitZoom(worldW: number, worldH: number) {
     const { width, height } = this.scale;
     const cam = this.cameras.main;
     if (!this.fixedCamera()) {
-      cam.setZoom(Phaser.Math.Clamp(Math.floor(Math.min(width / 300, height / 190)), 2, 4));
+      // Close in, so people and houses read big: about 15 tiles across a laptop window at 4x, more zoom on big screens.
+      const base = Phaser.Math.Clamp(Math.floor(Math.min(width / 240, height / 150)), 2, 6);
+      cam.setZoom(Phaser.Math.Clamp(base + this.zoomBias, 2, 8));
+      cam.setBounds(0, 0, worldW, worldH);
+      this.roomView = null;
       return;
     }
-    // Rooms are shown whole, like a diorama, centred in the space between the bars at the top and the bottom,
+    if (!this.wholeRoom()) {
+      // Rooms fill the screen edge to edge (no frame around them) and the camera walks with you.
+      const cover = Math.max(width / worldW, height / worldH);
+      cam.setZoom(Math.min(10, Math.ceil(cover * 2) / 2 + this.zoomBias * 0.5));
+      cam.setBounds(0, 0, worldW, worldH);
+      this.roomView = null;
+      return;
+    }
+    cam.removeBounds();
+    // Decorating: the room is shown whole, like a diorama, centred in the space between the bars at the top and the bottom,
     // with the warm wall (the backdrop) around them. Zoom goes in half steps so pixels stay even. Only when the
     // whole room would be tiny (a phone held upright with the house) does the camera come in to 2x and follow you
     // along the side that does not fit.
@@ -234,6 +324,21 @@ export abstract class WorldScene extends Phaser.Scene {
     cam.setZoom(z);
     this.roomView = { worldW, worldH, top, bottom, z };
     this.followRoom();
+  }
+
+  /** Hook: true inside my own house (not while visiting someone). */
+  protected atHome(): boolean {
+    return false;
+  }
+
+  /** The town panel's Go to my house: fade out and step inside my own house, from wherever I am. */
+  private goHome() {
+    if (this.atHome()) return bus.emit('toast', "You're already home.");
+    if (gameStore.getState().active) return bus.emit('toast', "You're in the middle of a session at the library. Your house will be there after.");
+    if (this.sitting) this.standUp();
+    this.frozen = true;
+    this.cameras.main.fadeOut(220, 42, 26, 16);
+    this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start('House', { from: 'island' }));
   }
 
   /** Hook: show the whole room at once (the house while decorating). */
@@ -338,12 +443,80 @@ export abstract class WorldScene extends Phaser.Scene {
   private onKey(e: KeyboardEvent) {
     if (isUiBlocking() || this.frozen) return;
     if (e.key === 'e' || e.key === 'E' || e.key === ' ' || e.key === 'Enter') this.tryInteract();
+    if ((e.key === 'q' || e.key === 'Q') && this.sitting) this.turnAround();
   }
 
-  private onPointer(pointer: Phaser.Input.Pointer) {
+  /** Hook: Q while sitting. Seats that can be sat on either way round (benches) turn you to face the other way. */
+  protected turnAround() {}
+
+  // ---------- the camera: follow, look ahead, drag to look around ----------
+
+  private cam = { x: 0, y: 0, leadX: 0, leadY: 0, lookX: 0, lookY: 0, snap: true };
+  private zoomBias = 0;
+  private drag: { x: number; y: number; lookX: number; lookY: number; moved: boolean } | null = null;
+
+  /** Each frame: ease towards the player, a little ahead of where they walk, plus wherever they dragged the view. */
+  private updateCamera(dt: number, vx: number, vy: number) {
+    if (this.roomView) return this.followRoom();
+    const cam = this.cameras.main;
+    const c = this.cam;
+    const ease = (k: number) => 1 - Math.exp(-k * dt);
+    const moving = vx !== 0 || vy !== 0;
+    // Walking brings the view back to you; a drag keeps it where you left it.
+    if (moving && !this.drag) {
+      c.lookX -= c.lookX * ease(3);
+      c.lookY -= c.lookY * ease(3);
+    }
+    const viewW = cam.width / cam.zoom;
+    const viewH = cam.height / cam.zoom;
+    c.lookX = Phaser.Math.Clamp(c.lookX, -viewW * 0.6, viewW * 0.6);
+    c.lookY = Phaser.Math.Clamp(c.lookY, -viewH * 0.6, viewH * 0.6);
+    c.leadX += (vx * viewW * 0.12 - c.leadX) * ease(2);
+    c.leadY += (vy * viewH * 0.12 - c.leadY) * ease(2);
+    const tx = this.player.x + c.leadX + c.lookX;
+    const ty = this.player.y - 12 + c.leadY + c.lookY;
+    if (c.snap) {
+      c.x = tx;
+      c.y = ty;
+      c.snap = false;
+    } else {
+      c.x += (tx - c.x) * ease(this.drag?.moved ? 30 : 7);
+      c.y += (ty - c.y) * ease(this.drag?.moved ? 30 : 7);
+    }
+    cam.centerOn(c.x, c.y);
+  }
+
+  private onPointerDown(pointer: Phaser.Input.Pointer) {
+    if (isUiBlocking() || this.frozen) return;
+    this.drag = { x: pointer.x, y: pointer.y, lookX: this.cam.lookX, lookY: this.cam.lookY, moved: false };
+  }
+
+  private onPointerMove(pointer: Phaser.Input.Pointer) {
+    const d = this.drag;
+    if (!d || !pointer.isDown || this.roomView) return;
+    const dx = pointer.x - d.x;
+    const dy = pointer.y - d.y;
+    if (!d.moved && Math.hypot(dx, dy) > 8) d.moved = true;
+    if (!d.moved) return;
+    // Drag the world: the view moves the other way from the finger.
+    const z = this.cameras.main.zoom;
+    this.cam.lookX = d.lookX - dx / z;
+    this.cam.lookY = d.lookY - dy / z;
+    this.target = null;
+  }
+
+  private onPointerUp(pointer: Phaser.Input.Pointer) {
+    const d = this.drag;
+    this.drag = null;
+    if (!d || d.moved) return;
+    this.onTap(pointer);
+  }
+
+  /** A tap (not a drag): stand up, use what was tapped, or walk there. */
+  private onTap(pointer: Phaser.Input.Pointer) {
     if (isUiBlocking() || this.frozen) return;
     if (this.sitting) {
-      this.standUp();
+      this.tryStandUp();
       return;
     }
     const wx = pointer.worldX;
@@ -376,7 +549,7 @@ export abstract class WorldScene extends Phaser.Scene {
 
   protected tryInteract() {
     if (this.sitting) {
-      this.standUp();
+      this.tryStandUp();
       return;
     }
     this.nearest()?.act();
@@ -406,7 +579,7 @@ export abstract class WorldScene extends Phaser.Scene {
     const total = s.sessions.reduce((a, x) => a + x.minutes, 0);
     const lines = total
       ? [`Pip: "We've focused ${total} minutes together!"`, 'Pip wiggles happily.', `Pip is level ${levelFromXp(s.xp)}.`]
-      : ['Pip wants to study with you. The desk is in the library.', 'Pip nuzzles your hand.'];
+      : ['Pip wants to study with you. Pick any seat and press Study now.', 'Pip nuzzles your hand.'];
     bus.emit('toast', lines[Math.floor(Math.random() * lines.length)]);
   }
 
@@ -418,8 +591,9 @@ export abstract class WorldScene extends Phaser.Scene {
 
     if (this.sitting && !isUiBlocking()) {
       const k = this.keys;
-      if ([k.LEFT, k.RIGHT, k.UP, k.DOWN, k.A, k.D, k.W, k.S].some((key) => key.isDown) || Math.hypot(stick.x, stick.y) > 0.4) this.standUp();
+      if ([k.LEFT, k.RIGHT, k.UP, k.DOWN, k.A, k.D, k.W, k.S].some((key) => key.isDown) || Math.hypot(stick.x, stick.y) > 0.4) this.tryStandUp();
     }
+    this.studySparkles(dt);
     if (!this.sitting && !this.frozen && !isUiBlocking()) {
       const k = this.keys;
       if (k.LEFT.isDown || k.A.isDown) vx -= 1;
@@ -460,7 +634,7 @@ export abstract class WorldScene extends Phaser.Scene {
     whereAmI.scene = this.sceneName();
     whereAmI.x = this.player.x;
     whereAmI.y = this.player.y;
-    publishPose({
+    const pose = {
       scene: this.sceneName(),
       x: this.player.x,
       y: this.player.y,
@@ -469,14 +643,14 @@ export abstract class WorldScene extends Phaser.Scene {
       sitting: this.sitting,
       seat: this.sitting ? this.seatPose : null,
       z: this.furnSeat ? this.furnSeat.depth : null,
-    });
-    this.updatePartner(dt);
-    this.followRoom();
+    };
+    if (townsEnabled) publishHere(pose);
+    else publishPose(pose);
+    this.updatePeers(dt);
+    this.updateCamera(dt, len > 0 ? vx : 0, len > 0 ? vy : 0);
     this.followStudyLight();
     const lying = this.sitting && this.seatPose === 'lie';
     this.myBubble.follow(this.player.x, this.player.y - (lying ? 18 : PERSON.h), true);
-    const pp = together.getState().partner?.pose;
-    this.partnerBubble.follow(this.partner.x, this.partnerTag.y - 9, this.partner.visible && !!pp);
 
     const last = this.trail[this.trail.length - 1];
     if (!last || Math.hypot(last.x - this.player.x, last.y - this.player.y) > 2) {
@@ -503,11 +677,111 @@ export abstract class WorldScene extends Phaser.Scene {
     this.leaveSeat();
   }
 
-  /** Whether the partner is sitting (or lying) at this spot in this scene right now. */
-  protected partnerAt(x: number, y: number): boolean {
-    const p = together.getState().partner;
-    const pose = p?.online ? p.pose : null;
-    return !!pose?.sitting && pose.scene === this.sceneName() && Math.abs(pose.x - x) < 6 && Math.abs(pose.y - y) < 6;
+  /** Stand up, unless you're studying here: then you stay put until the session is paused or ended. */
+  private tryStandUp() {
+    const a = gameStore.getState().active;
+    if (this.studying && a && a.pausedAt === null) {
+      if (Date.now() - this.lockToastAt > 2500) {
+        this.lockToastAt = Date.now();
+        bus.emit('toast', "You're focusing. Pause or end the session to get up.");
+      }
+      return;
+    }
+    this.standUp();
+  }
+
+  // ---------------- Studying anywhere ----------------
+
+  /** How far (px) you may be from a seat for a session to sit you there. Rooms: anywhere; outdoors overrides. */
+  protected studyReach() {
+    return Infinity;
+  }
+
+  /** Hook: no free seat near enough. Most scenes send you to the library. */
+  protected studyElsewhere() {}
+
+  /**
+   * A session started (or is running as you arrive): study right here. Sitting already: stay. Otherwise sit at the
+   * free seat nearest to `near` (where you sat before a reload) or to you, if one is within reach; if none is,
+   * studyElsewhere().
+   */
+  protected studyHere(animate: boolean, near?: StudyPlace) {
+    const a = gameStore.getState().active;
+    if (!a) return;
+    if (!this.sitting) {
+      const from = near ?? { x: this.player.x, y: this.player.y };
+      const reach = near ? Infinity : this.studyReach();
+      const seats = this.interactables
+        .filter((it) => it.seat && (!it.when || it.when()))
+        .map((it) => ({ it, d: Math.hypot(it.x - from.x, it.y - from.y) }))
+        .filter((s) => s.d <= reach)
+        .sort((p, q) => p.d - q.d);
+      for (const { it } of seats) {
+        if (near) this.player.setPosition(it.x, it.y);
+        it.act();
+        if (this.sitting) break;
+      }
+    }
+    if (!this.sitting) {
+      if (animate) bus.emit('toast', 'No free seat nearby, so off to the library!');
+      this.studyElsewhere();
+      return;
+    }
+    this.studying = true;
+    setStudyPlace({ scene: this.scene.key, x: this.player.x, y: this.player.y });
+    this.pipAway = a.power === 'explore';
+    if (animate) bus.emit('toast', this.pipAway ? 'You open your books right here. Pip sets off into the mist while you focus.' : 'You open your books right here. Focus time!');
+  }
+
+  /**
+   * Sit on a picnic blanket whose top-left is (px, py): two places on the blanket, facing you. Returns whether you
+   * sat down (false: both places are taken).
+   */
+  protected sitAtPicnic(px: number, py: number): boolean {
+    const spot = [px + 12, px + 26].map((x) => ({ x, y: py + 24 })).find((p) => !this.partnerAt(p.x, p.y));
+    if (!spot) {
+      bus.emit('toast', 'Both places on the blanket are taken.');
+      return false;
+    }
+    this.sitOn(spot.x, spot.y, 'front', spot.y + 1, px + 18, py + 30);
+    return true;
+  }
+
+  /** The session ended (or was discarded): you can get up again. */
+  protected doneStudying() {
+    if (!this.studying) return;
+    this.studying = false;
+    this.pipAway = false;
+    this.hearts(this.player.x, this.player.y - 28, 0xffd36e, 6);
+  }
+
+  /** Follows the store: call once from create() in scenes where you can study anywhere. `near`: where to sit on arrival. */
+  protected studyAnywhere(near?: StudyPlace, sitOnArrival = true) {
+    this.studying = false;
+    this.onCleanup(
+      gameStore.subscribe((s, prev) => {
+        if (s.active && !prev.active) this.studyHere(true);
+        if (!s.active && prev.active) this.doneStudying();
+      }),
+    );
+    if (sitOnArrival && gameStore.getState().active) this.time.delayedCall(10, () => this.studyHere(false, near));
+  }
+
+  /** Studying: little sparkles in the subject's colour over your head. */
+  private studySparkles(dt: number) {
+    const a = gameStore.getState().active;
+    if (!this.studying || !a || a.pausedAt !== null) return;
+    this.studyMote -= dt;
+    if (this.studyMote > 0) return;
+    this.studyMote = 0.22;
+    const subj = subjectById(gameStore.getState().subjects, a.subjectId);
+    const tint = Phaser.Display.Color.HexStringToColor(subj?.color ?? '#ffd36e').color;
+    this.sparkle(this.player.x - 6 + Math.random() * 12, this.player.y - 30, tint, 18);
+  }
+
+  /** Whether someone else is sitting (or lying) at this spot in this scene right now. */
+  protected partnerAt(x: number, y: number, dx = 6, dy = 6): boolean {
+    return someoneSittingAt(this.sceneName(), x, y, dx, dy);
   }
 
   /** Sit (or lie) on furniture with the feet at (x, y), drawn at depth; standing up returns to (standX, standY). */
@@ -550,6 +824,7 @@ export abstract class WorldScene extends Phaser.Scene {
         y: seat.from ? stand.y : bottom + 4,
         r: Math.max(18, w / 2 + 6),
         label: seat.label,
+        seat: seat.pose !== 'lie',
         act: () => {
           const spot = seat.spots.map((s) => ({ x: p.x + s.dx, y: p.y + s.dy })).find((s) => !this.partnerAt(s.x, s.y));
           if (!spot) {

@@ -3,6 +3,7 @@ import { generateArt, preloadArt } from '../art/generate';
 import { buildPerson, preloadPeople } from '../art/people';
 import { DEFAULT_LOOK, type Look } from '../../logic/people';
 import { gameStore } from '../../store/store';
+import { OUTDOORS } from './outdoors';
 
 /** Both default looks plus my saved one, so the player is never drawn without a texture. */
 const bootLooks = (): Look[] => {
@@ -23,6 +24,6 @@ export class BootScene extends Phaser.Scene {
   create() {
     generateArt(this);
     for (const l of bootLooks()) buildPerson(this.game, l);
-    this.scene.start('Island', {});
+    this.scene.start(OUTDOORS, {});
   }
 }

@@ -241,7 +241,7 @@ select {
 }
 
 /* While the timer pill is up, messages sit just above it instead of on top of it. */
-.app:has(.focus-card) .say:not(.low) {
+.app:has(.focus-card) .say {
   bottom: calc(max(14px, env(safe-area-inset-bottom)) + 96px);
 }
 
@@ -446,7 +446,8 @@ select {
   filter: brightness(0.75);
 }
 
-.focus-power {
+.focus-power,
+.focus-mates {
   color: var(--muted);
   margin-left: 8px;
 }
@@ -477,6 +478,51 @@ select {
 .focus-card .hint,
 .focus-card .confirm {
   text-align: center;
+}
+
+/* ---------- town ---------- */
+.plots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.plot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  min-height: 58px;
+}
+
+.plot span {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.plot.taken {
+  opacity: 0.6;
+}
+
+.town-list {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.town-list li {
+  margin: 4px 0;
+}
+
+.town-list button {
+  padding: 2px 8px;
+  font-size: 12px;
+  margin-left: 6px;
 }
 
 /* ---------- rewards ---------- */
@@ -890,7 +936,8 @@ select {
     font-size: 24px;
   }
 
-  .say.low {
+  /* On phones the timer pill and the joystick fill the bottom: while focusing, messages go to the top. */
+  .app:has(.focus-card) .say.low {
     bottom: auto;
     top: 12px;
   }
@@ -1056,4 +1103,125 @@ select {
   .chat-box {
     bottom: calc(max(16px, env(safe-area-inset-bottom)) + 120px);
   }
+}
+
+/* Towns: the goal, notes and mailboxes, knocks, people */
+.goal {
+  margin: 10px 0;
+}
+.goal .bar i {
+  background: #7ec3d9;
+}
+.note-form {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 8px 0;
+}
+.note-form input,
+.note-form textarea {
+  flex: 1;
+  font: inherit;
+  padding: 6px 8px;
+  border: 2px solid var(--wood);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  resize: vertical;
+}
+.notes {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  max-height: 300px;
+  overflow-y: auto;
+}
+.notes li {
+  background: var(--paper);
+  border: 2px solid #e2cfa8;
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+}
+.notes p {
+  margin: 0 0 2px;
+  overflow-wrap: anywhere;
+}
+.notes small {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.notes small button {
+  margin-left: auto;
+  padding: 1px 8px;
+}
+.knock-card {
+  position: absolute;
+  top: calc(max(12px, env(safe-area-inset-top)) + 96px);
+  right: 12px;
+  width: min(300px, calc(100% - 24px));
+  background: var(--parchment);
+  border: 3px solid var(--wood);
+  border-radius: 8px;
+  padding: 10px 12px;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25);
+  color: var(--ink);
+  z-index: 6;
+}
+.knock-card p {
+  margin: 0 0 8px;
+}
+.knock-card .actions {
+  margin: 0;
+}
+.people li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.people .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #bba98c;
+  flex: none;
+}
+.people .dot.on {
+  background: #5fae4a;
+}
+.people .tag {
+  font-size: 12px;
+  background: #fff0b8;
+  border: 1px solid #d9b85a;
+  border-radius: 4px;
+  padding: 0 5px;
+}
+.people-tools {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+}
+.town-list.people {
+  list-style: none;
+  padding-left: 0;
+}
+.table-join {
+  background: #eef7e6;
+  border: 2px solid #9cc47f;
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin: 8px 0 12px;
+}
+.table-join p {
+  margin: 0 0 6px;
+}
+
+/* The study panel's note about where you'll study (and the library's shared tables). */
+.table-hint {
+  margin: -4px 0 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 236, 190, 0.55);
 }

@@ -59,14 +59,17 @@ export const SEATS: Partial<Record<RoomItem, { pose: SeatPose; spots: SeatSpot[]
   // Front-facing seats: rows from `cover` down (the seat front and arms) are drawn again over the sitter.
   sofa: { pose: 'front', label: 'Sit on the sofa', cover: 23, spots: [{ dx: 15, dy: 25 }, { dx: 33, dy: 25 }] },
   sofaGrey: { pose: 'front', label: 'Sit on the sofa', cover: 23, spots: [{ dx: 15, dy: 25 }, { dx: 33, dy: 25 }] },
-  armchair: { pose: 'front', label: 'Sit in the armchair', cover: 23, spots: [{ dx: 16, dy: 25 }] },
-  armchairGrey: { pose: 'front', label: 'Sit in the armchair', cover: 23, spots: [{ dx: 16, dy: 25 }] },
+  armchair: { pose: 'front', label: 'Sit in the armchair', cover: 23, spots: [{ dx: 16, dy: 27 }] },
+  armchairGrey: { pose: 'front', label: 'Sit in the armchair', cover: 23, spots: [{ dx: 16, dy: 27 }] },
   stool: { pose: 'front', label: 'Sit on the stool', spots: [{ dx: 8, dy: 14 }] },
+  stoolR: { pose: 'chairR', label: 'Sit on the stool', spots: [{ dx: 16, dy: 14 }] },
+  stoolL: { pose: 'chairL', label: 'Sit on the stool', spots: [{ dx: 0, dy: 14 }] },
+  blueArmchair: { pose: 'front', label: 'Sit in the armchair', cover: 18, spots: [{ dx: 12, dy: 25 }] },
   // Side chairs: the 32px-wide frame is placed so the sitter's back rests on the chair back.
   chairRight: { pose: 'chairR', label: 'Sit at the table', spots: [{ dx: 13, dy: 26 }] },
   chairLeft: { pose: 'chairL', label: 'Sit at the table', spots: [{ dx: 3, dy: 26 }] },
   // The top chair at a table is reached from behind (`from`, where you stand to sit and to get up).
-  chairDown: { pose: 'front', label: 'Sit at the table', spots: [{ dx: 8, dy: 18 }], from: { dx: 8, dy: -2 } },
+  chairDown: { pose: 'front', label: 'Sit at the table', spots: [{ dx: 8, dy: 22 }], from: { dx: 8, dy: -2 } },
   // Two pillows: heads on the pillows, the duvet drawn over the rest.
   bed: { pose: 'lie', label: 'Lie down in bed', spots: [{ dx: 14, dy: 21 }, { dx: 34, dy: 21 }] },
 };

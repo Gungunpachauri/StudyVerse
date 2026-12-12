@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_LOOK, isLook, lookName, PERSON, personFrames, randomLook, recolorLook } from './people';
+import { DEFAULT_LOOK, HAIR, isLook, lookName, lpcRamps, PERSON, personFrames, randomLook, recolorLook, tintLayer } from './people';
 
 describe('characters', () => {
   it('accepts real looks and rejects broken or old data', () => {
@@ -39,5 +39,18 @@ describe('characters', () => {
     const px = new Uint8ClampedArray([0x5d, 0x58, 0x5f, 255]);
     recolorLook(px, { base: 'bob', hair: 'orig', top: 'orig' });
     expect([...px]).toEqual([0x5d, 0x58, 0x5f, 255]);
+  });
+
+  it('tints an LPC layer light to dark and keeps the outline dark', () => {
+    // A white, a grey and a near-black outline pixel.
+    const px = new Uint8ClampedArray([250, 250, 250, 255, 150, 150, 150, 255, 20, 20, 20, 255]);
+    tintLayer(px, HAIR.pink);
+    expect([...px.slice(0, 3)]).toEqual([0xf2, 0xa7, 0xc3]);
+    expect([...px.slice(4, 7)]).toEqual([0x9e, 0x52, 0x72]);
+    expect(px[8]).toBeLessThan(0x9e);
+  });
+
+  it('uses the base colours for orig in LPC looks', () => {
+    expect(lpcRamps({ base: 'bob', hair: 'orig', top: 'blue' }).hair).toBe(HAIR.black);
   });
 });

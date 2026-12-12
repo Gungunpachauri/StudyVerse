@@ -66,9 +66,9 @@ export interface HomeItem {
   placed: boolean;
 }
 
-export const isShopItem = (v: unknown): v is ShopItem => typeof v === 'string' && Object.prototype.hasOwnProperty.call(CATALOGUE, v);
+const isShopItem = (v: unknown): v is ShopItem => typeof v === 'string' && Object.prototype.hasOwnProperty.call(CATALOGUE, v);
 
-export function isHomeItem(v: unknown): v is HomeItem {
+function isHomeItem(v: unknown): v is HomeItem {
   const o = v as HomeItem | null;
   return (
     !!o &&

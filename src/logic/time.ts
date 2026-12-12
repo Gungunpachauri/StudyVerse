@@ -26,6 +26,9 @@ export function weekStart(ts: number): number {
   return d.getTime();
 }
 
+/** The local week containing ts, named by its Monday ("2026-12-07"). */
+export const weekKey = (ts: number): string => dayKey(weekStart(ts));
+
 export function formatClock(totalSeconds: number): string {
   const s = Math.max(0, Math.ceil(totalSeconds));
   const h = Math.floor(s / 3600);

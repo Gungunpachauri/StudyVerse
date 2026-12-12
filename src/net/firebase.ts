@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { get, getDatabase, ref, set, update } from 'firebase/database';
+import { connectAuthEmulator, getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { connectDatabaseEmulator, get, getDatabase, ref, set, update } from 'firebase/database';
 
 // Firebase is only used for the two-player features. The game keeps working without it (offline, or before sign-in).
 
@@ -21,6 +21,20 @@ export const firebaseConfigured = !!config.apiKey && !!config.databaseURL;
 const app = firebaseConfigured ? initializeApp(config) : null;
 export const auth = app ? getAuth(app) : null;
 export const db = app ? getDatabase(app) : null;
+
+// The test town (`npm run dev:town` with `npm run emulators`) uses the Firebase emulator on this computer:
+// pretend Google accounts and a throwaway database, never the live project. Dev builds only.
+if (import.meta.env.DEV && env.VITE_FIREBASE_EMULATOR === '1' && auth && db) {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectDatabaseEmulator(db, '127.0.0.1', 9000);
+  // Testing helper: __signInAs('Aisha') signs in a pretend player (same name, same player every time).
+  const a = auth;
+  (window as unknown as { __signInAs: (name: string) => Promise<string> }).__signInAs = async (name: string) => {
+    const sub = `pretend-${name.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+    const cred = GoogleAuthProvider.credential(JSON.stringify({ sub, email: `${sub}@example.com`, name, email_verified: true }));
+    return (await signInWithCredential(a, cred)).user.uid;
+  };
+}
 
 export interface Me {
   uid: string;

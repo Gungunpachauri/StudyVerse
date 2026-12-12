@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { SAY_MAX, say, together } from '../net/together';
 import { useStore } from 'zustand';
+import { peers } from '../net/peers';
+import { townsEnabled } from '../net/town';
 
 /** The line you type to say something; it appears in a bubble over your character (and on your partner's screen). */
 export function ChatBox({ onClose }: { onClose: () => void }) {
@@ -13,7 +15,12 @@ export function ChatBox({ onClose }: { onClose: () => void }) {
     if (text.trim()) say(text);
     onClose();
   };
-  const hint = partner?.online ? `${partner.name.split(' ')[0]} will see it over your head.` : partner ? 'Your partner is offline: only you will see it now.' : 'Sign in to chat with your partner.';
+  const near = useStore(peers, (s) => s.list.length);
+  const hint = townsEnabled
+    ? near
+      ? `Everyone here sees it over your head (${near} ${near === 1 ? 'person' : 'people'}).`
+      : 'Nobody else is here right now: only you will see it.'
+    : partner?.online ? `${partner.name.split(' ')[0]} will see it over your head.` : partner ? 'Your partner is offline: only you will see it now.' : 'Sign in to chat with your partner.';
 
   return (
     <form

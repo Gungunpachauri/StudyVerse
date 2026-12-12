@@ -5,6 +5,7 @@ import { REWARD } from '../logic/rewards';
 import { game, MODES, subjectById, useGame } from '../store/store';
 import { useNow } from './useNow';
 import { sound } from './sound';
+import { TableMates } from './TableMates';
 
 /** The timer shown on top of the world while a session runs. */
 export function FocusCard() {
@@ -40,6 +41,7 @@ export function FocusCard() {
       <p className="focus-label">
         <b style={{ color: subject?.color }}>{label}</b>
         <span className="focus-power">{active.power === 'explore' ? 'Pip is exploring the mist' : 'Your garden is growing'}</span>
+        <TableMates />
       </p>
       <div className="focus-row">
         <div className="focus-time">{formatClock(remainingSec)}</div>

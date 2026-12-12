@@ -1,5 +1,5 @@
-// Tiny pixel-drawing helpers used to generate placeholder art at boot.
-// Every texture made here can later be replaced by a PNG from a CC0 art pack with the same key and frame layout.
+// Tiny pixel-drawing helpers for the pieces we draw in code (Pip, the desk, the café and library furniture, the mist),
+// and the Sprout Lands palette they share.
 
 export interface Pen {
   canvas: HTMLCanvasElement;
@@ -46,26 +46,33 @@ export function hash(x: number, y: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-export const PAL = {
-  ink: '#2b1d17',
-  wood: '#7a4b2f',
-  woodLight: '#93603d',
-  woodDark: '#6e4630',
-  plank: '#b98657',
-  cream: '#f3e2c0',
-  parchment: '#fff4dc',
-  grass: '#74c25c',
-  grassDark: '#5ead4b',
-  grassLight: '#94d877',
-  leafDark: '#2e7a45',
-  leaf: '#3f9a57',
-  leafLight: '#6cc06b',
-  sand: '#ecd59f',
-  water: '#3f8fb3',
-  foam: '#cdeef3',
-  path: '#dcbf8e',
-  fox: '#f08a3c',
-  foxLight: '#fff1dc',
-  gold: '#ffd36e',
-  glass: '#a9dcef',
+/** Sprout Lands palette colours used by the hand-drawn pieces. */
+export const SL = {
+  outline: '#754c60',
+  ink: '#5c4e92',
+  cream: '#f3f2c0',
+  paper: '#f3e5c2',
+  wood: '#c49a6c',
+  woodLight: '#dcb98a',
+  woodMid: '#aa7959',
+  woodDark: '#90625d',
+  leaf: '#8db15d',
+  leafLight: '#c0d470',
+  leafDark: '#67835c',
+  tan: '#d79e61',
+  tanDark: '#ba7c54',
+  pink: '#d99a9a',
+  rose: '#bd757e',
+  blue: '#7ba6b4',
+  sky: '#9bd4c3',
+  gold: '#eae178',
+  lit: '#f7ebaa',
+  night: '#4c468b',
 };
+
+/** A colour made darker (k < 0) or lighter (k > 0), k from -1 to 1. */
+export function shade(hex: string, k: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = (v: number) => Math.max(0, Math.min(255, Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k)));
+  return '#' + [n >> 16, (n >> 8) & 255, n & 255].map((v) => ch(v).toString(16).padStart(2, '0')).join('');
+}

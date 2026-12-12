@@ -1,10 +1,11 @@
 import Phaser from 'phaser';
 import { TILE } from '../../config';
+import { studyPlace } from '../studyPlace';
 import { bus } from '../events';
 import { gameStore, MIST_MAX_STEPS } from '../../store/store';
 import { REWARD } from '../../logic/rewards';
-import { PERSON } from '../../logic/people';
 import { buildingHeight, FENCE, HOUSE_ART, LIBRARY_ART, plotFrame, TI, type BuildingSpec } from '../art/generate';
+import { seatAnim } from '../art/people';
 import { WorldScene, type Interactable } from './WorldScene';
 import type { SkyPhase } from '../sky';
 import { together } from '../../net/together';
@@ -65,6 +66,8 @@ export class IslandScene extends WorldScene {
   private benchBlocks: Phaser.GameObjects.Zone[] = [];
   private critters: Critter[] = [];
   private seat: number | null = null;
+  /** Sitting on a bench facing the viewer instead of the view. */
+  private benchFront = false;
   private moss: Phaser.GameObjects.Sprite | null = null;
   private petIt!: Interactable;
   private mossIt!: Interactable;
@@ -203,8 +206,8 @@ export class IslandScene extends WorldScene {
         label: 'Look at the empty plot',
         act: toast('An empty plot. More plots open as our island grows.'),
       })),
-      ...BENCHES.map((b, i) => ({ x: b.x * TILE + 16, y: (b.y + 1) * TILE + 6, r: 20, label: 'Sit on the bench', act: () => this.sitOnBench(i) })),
-      { x: PICNIC.x * TILE + 18, y: PICNIC.y * TILE + 14, r: 22, label: 'Sit at the picnic', act: () => this.picnic() },
+      ...BENCHES.map((b, i) => ({ x: b.x * TILE + 16, y: (b.y + 1) * TILE + 6, r: 20, label: 'Sit on the bench', seat: true, act: () => this.sitOnBench(i) })),
+      { x: PICNIC.x * TILE + 18, y: PICNIC.y * TILE + 30, r: 22, label: 'Sit on the picnic blanket', seat: true, act: () => this.picnic() },
       { x: (COOP.x + 1.5) * TILE, y: (COOP.y + 3) * TILE + 4, r: 22, label: 'Look in the hen house', act: toast('The hens are cosy in here. Maybe there will be eggs one day.') },
       { x: (FIELD.x + FIELD.w / 2) * TILE, y: (FIELD.y + FIELD.h) * TILE + 6, r: 26, label: 'Look at the vegetables', act: toast('Wheat and beetroot, growing slowly in the sun. Harvests come in a later update.') },
       { x: SIGN.x * TILE + 8, y: SIGN.y * TILE + 20, r: 20, label: 'Read the sign', act: () => bus.emit('toast', this.signText()) },
@@ -225,12 +228,15 @@ export class IslandScene extends WorldScene {
 
     this.onCleanup(
       gameStore.subscribe((s, prev) => {
-        if (s.active && !prev.active) this.goToLibrary();
         if (s.plots !== prev.plots) this.refreshPlots();
         if (s.xp !== prev.xp) this.pip.play(`pip-idle-${this.pipTier()}`);
       }),
     );
-    if (gameStore.getState().active) this.time.delayedCall(10, () => this.goToLibrary());
+    // Study on a bench or the picnic blanket. Mid-session (after a reload): back to where you were studying.
+    const place = studyPlace();
+    const away = !!gameStore.getState().active && place.scene !== 'Island';
+    this.studyAnywhere(place.scene === 'Island' ? place : undefined, !away);
+    if (away) this.time.delayedCall(10, () => this.goInside(place.scene === 'House' ? 'House' : 'Library'));
     bus.emit('scene', 'island');
 
     if (gameStore.getState().mistSteps > mistShown) this.time.delayedCall(700, () => this.revealMist());
@@ -358,15 +364,38 @@ export class IslandScene extends WorldScene {
     const body = this.player.body as Phaser.Physics.Arcade.Body;
     body.setVelocity(0, 0);
     body.enable = false;
-    this.player.setPosition(x + side, b.y * TILE + 12).stop().setFrame(PERSON.sit);
+    this.benchFront = false;
+    this.seatPose = 'desk';
+    this.player.setPosition(x + side, b.y * TILE + 12).play(seatAnim(this.myKey, 'desk'));
     this.dir = 'up';
     this.pip.setPosition(x + (side < 0 ? -24 : 24), b.y * TILE + 16).setFlipX(side >= 0);
     this.benchBacks[i].setVisible(true);
-    bus.emit('toast', 'You sit and watch the water for a while. Press E or move to stand up.');
+    if (!gameStore.getState().active) bus.emit('toast', 'You sit and watch the water for a while. Press Q to turn around, Study now to focus here, E or move to stand up.');
+  }
+
+  /** On a bench: turn between watching the view (back to you) and facing you. */
+  protected turnAround() {
+    if (this.seat === null) return;
+    this.benchFront = !this.benchFront;
+    this.seatPose = this.benchFront ? 'front' : 'desk';
+    this.dir = this.benchFront ? 'down' : 'up';
+    this.player.play(seatAnim(this.myKey, this.seatPose));
+    // Facing front, the sitter's feet hang over the front of the seat: 4px lower than from behind.
+    this.player.y += this.benchFront ? 4 : -4;
+    this.benchBacks[this.seat].setVisible(!this.benchFront);
+  }
+
+  protected studyReach() {
+    return 120;
+  }
+
+  protected studyElsewhere() {
+    this.goToLibrary();
   }
 
   protected standUp() {
-    if (this.seat === null) return;
+    if (this.seat === null) return super.standUp(); // the picnic blanket
+    this.benchFront = false;
     const b = BENCHES[this.seat];
     this.benchBacks[this.seat].setVisible(false);
     this.seat = null;
@@ -378,6 +407,8 @@ export class IslandScene extends WorldScene {
   }
 
   private picnic() {
+    if (!this.sitAtPicnic(PICNIC.x * TILE, PICNIC.y * TILE)) return;
+    if (gameStore.getState().active) return;
     this.hearts(PICNIC.x * TILE + 18, PICNIC.y * TILE + 4, 0xffd36e, 5);
     const p = together.getState().partner;
     bus.emit('toast', p?.online ? `A picnic with ${p.name}. The apples are extra sweet today.` : 'A picnic spot for two. Bring your partner next time!');
@@ -648,7 +679,7 @@ export class IslandScene extends WorldScene {
     BENCHES.forEach((b, i) => {
       const x = b.x * TILE + 16;
       const partnerHere = !!pose?.sitting && pose.scene === 'island' && Math.abs(pose.x - x) < 16 && Math.abs(pose.y - (b.y * TILE + 12)) < 8;
-      this.benchBacks[i].setVisible(this.seat === i || partnerHere);
+      this.benchBacks[i].setVisible((this.seat === i && !this.benchFront) || partnerHere);
       // While someone sits, the bench is not a wall for walking past.
       (this.benchBlocks[i].body as Phaser.Physics.Arcade.StaticBody).enable = this.seat !== i;
     });

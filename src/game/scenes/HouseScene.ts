@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { TILE } from '../../config';
+import { studyPlace } from '../studyPlace';
 import { bus, type DecorState } from '../events';
 import { gameStore } from '../../store/store';
 import { WorldScene, type Interactable } from './WorldScene';
@@ -8,6 +9,9 @@ import type { SkyPhase } from '../sky';
 import { HOUSE_ROOM, roomItemSize } from '../art/generate';
 import { canPlace, CATALOGUE, footprint, snap, type HomeItem, type PlaceArea, type Rect } from '../../logic/home';
 import { placeFurniture, RUG, ON_WALL as WALL, seatCover, type Piece } from '../world/furniture';
+import { OUTDOORS } from './outdoors';
+import { myHousehold, town, townsEnabled } from '../../net/town';
+import { live, watchVisitHome } from '../../net/townLive';
 
 const { cols, rows, windows } = HOUSE_ROOM;
 const W = cols * TILE;
@@ -78,6 +82,8 @@ export class HouseScene extends WorldScene {
   private decor: DecorState['mode'] = 'off';
   /** The piece in hand while placing, and the mode to return to afterwards. */
   private holding: { id: string; ghost: Phaser.GameObjects.Image; back: 'off' | 'arrange' } | null = null;
+  /** Towns: the household whose house I'm visiting (null: my own house). Visitors look and sit, never rearrange. */
+  private visit: string | null = null;
 
   constructor() {
     super('House');
@@ -91,7 +97,8 @@ export class HouseScene extends WorldScene {
     return this.phase === 'night' ? 0xc9b8d8 : 0xffeccc;
   }
 
-  create() {
+  create(data: { visit?: string } = {}) {
+    this.visit = townsEnabled ? (data.visit ?? null) : null;
     this.leaving = false;
     this.glass = [];
     this.add.image(0, 0, 'house-room').setOrigin(0).setDepth(-10);
@@ -152,17 +159,18 @@ export class HouseScene extends WorldScene {
       },
       { x: 346, y: 86, r: 18, label: 'Check the stove', act: pick(['Something warm is simmering. It smells lovely.', 'The kettle is on. Tea after the next session?']) },
       { x: 336, y: 178, r: 24, label: 'Look at the table', act: pick(['Two mugs and a plate of biscuits.', 'A good spot to plan the week together.']) },
-      { x: 208, y: 120, r: 18, label: 'Browse the furniture catalogue', act: () => bus.emit('open-shop') },
+      ...(this.visit ? [] : [{ x: 208, y: 120, r: 18, label: 'Browse the furniture catalogue', act: () => bus.emit('open-shop') }]),
       ...this.seatsFor(FURNITURE),
       this.petIt,
     ];
     this.refreshInteractables();
 
-    // Decorating: the shop and the decorating bar send these.
-    this.onCleanup(bus.on('place', (id) => this.pickUp(id, this.decor === 'arrange' ? 'arrange' : 'off')));
-    this.onCleanup(bus.on('arrange', () => this.setDecor('arrange')));
+    // Decorating: the shop and the decorating bar send these (not while visiting someone else's house).
+    this.onCleanup(bus.on('place', (id) => !this.visit && this.pickUp(id, this.decor === 'arrange' ? 'arrange' : 'off')));
+    this.onCleanup(bus.on('arrange', () => !this.visit && this.setDecor('arrange')));
     this.onCleanup(
       bus.on('decor-cmd', (cmd) => {
+        if (this.visit) return;
         if (cmd === 'put') this.putDown();
         else if (cmd === 'away') this.putAway();
         else this.endDecor();
@@ -181,15 +189,34 @@ export class HouseScene extends WorldScene {
       this.input.keyboard?.off('keydown', this.onDecorKey, this);
     });
 
-    // Starting a focus session takes you to your desk in the library.
+    // Starting a focus session: study right here, on the sofa or at the table (the nearest free seat).
     this.onCleanup(
       gameStore.subscribe((s, prev) => {
-        if (s.active && !prev.active) this.leave('Library');
-        if (s.home !== prev.home) this.renderHome();
+        if (s.home !== prev.home && !this.visit) this.renderHome();
       }),
     );
+    const place = studyPlace();
+    this.studyAnywhere(place.scene === 'House' ? place : undefined);
+    if (this.visit) {
+      const hh = this.visit;
+      watchVisitHome(hh);
+      this.onCleanup(live.subscribe((st, prev) => st.visitHome !== prev.visitHome && this.renderHome()));
+      this.onCleanup(() => watchVisitHome(null));
+      const name = town.getState().households[hh]?.name ?? 'your neighbours';
+      bus.emit('toast', `You're visiting ${name}. Make yourself at home: sit anywhere, and walk out the door when you're done.`);
+    }
     this.refitCamera(W, H);
-    bus.emit('scene', 'house');
+    bus.emit('scene', this.visit ? 'visit' : 'house');
+  }
+
+  /** Towns: inside a house is a place of its own, shared only with the household and its visitors. */
+  protected placeName(): string {
+    return `house-${this.visit ?? myHousehold()?.id ?? 'none'}`;
+  }
+
+  /** The furniture standing in this house: mine (my save), or the house I'm visiting. */
+  private homeItems(): HomeItem[] {
+    return this.visit ? (live.getState().visitHome?.items ?? []) : gameStore.getState().home;
   }
 
   // ---------------- bought furniture ----------------
@@ -206,7 +233,7 @@ export class HouseScene extends WorldScene {
     this.homeCovers.forEach((c) => c.destroy());
     this.homeCovers = [];
     this.homeSolids.clear(true, true);
-    for (const h of gameStore.getState().home) {
+    for (const h of this.homeItems()) {
       if (!h.placed || h.id === this.holding?.id) continue;
       const kind = CATALOGUE[h.item].kind;
       const img = this.add.image(h.x, h.y, 'room-items', h.item).setOrigin(0);
@@ -353,6 +380,10 @@ export class HouseScene extends WorldScene {
     } else if (k === 'escape') this.endDecor();
   }
 
+  protected atHome(): boolean {
+    return !this.visit;
+  }
+
   protected wholeRoom(): boolean {
     return this.frozen;
   }
@@ -360,7 +391,7 @@ export class HouseScene extends WorldScene {
   /** Fixed interactions plus seats on every placed piece we bought. */
   private refreshInteractables() {
     if (!this.fixedIts.length) return;
-    const placed = gameStore.getState().home.filter((h) => h.placed && h.id !== this.holding?.id);
+    const placed = this.homeItems().filter((h) => h.placed && h.id !== this.holding?.id);
     this.interactables = [...this.fixedIts, ...this.seatsFor(placed)];
   }
 
@@ -376,11 +407,18 @@ export class HouseScene extends WorldScene {
     pick(['The fire crackles. Toasty.', 'You hold your hands to the fire. Warm and cosy.'])();
   }
 
-  private leave(to: 'Island' | 'Library') {
+  protected studyElsewhere() {
+    this.leave('Library');
+  }
+
+  private leave(to: typeof OUTDOORS | 'Library') {
     if (this.leaving) return;
     this.leaving = true;
     this.cameras.main.fadeOut(220, 42, 26, 16);
-    this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start(to, { from: 'house' }));
+    // Out of a town house: back on the street in front of its door.
+    const hh = this.visit ?? myHousehold()?.id;
+    const plot = hh ? Number(town.getState().households[hh]?.plot) || undefined : undefined;
+    this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start(to, { from: 'house', plot }));
   }
 
   protected onSky(phase: SkyPhase) {
@@ -417,6 +455,6 @@ export class HouseScene extends WorldScene {
       this.sparkle(202 + Math.random() * 12, 62, Math.random() < 0.5 ? 0xffb347 : 0xffe08a, 10);
     }
 
-    if (!this.leaving && Math.floor((this.player.y - 1) / TILE) >= DOOR.y) this.leave('Island');
+    if (!this.leaving && Math.floor((this.player.y - 1) / TILE) >= DOOR.y) this.leave(OUTDOORS);
   }
 }

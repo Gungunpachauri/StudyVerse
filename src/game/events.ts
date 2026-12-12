@@ -20,11 +20,19 @@ export interface BusEvents {
   /** UI → Game: the touch Act button. */
   act: void;
   /** Game → UI: the active scene changed. */
-  scene: 'island' | 'library' | 'house';
+  scene: 'island' | 'library' | 'house' | 'cafe' | 'visit';
   /** Game → UI: the player opened the wardrobe. */
   'open-look': void;
   /** Game → UI: open the furniture shop. */
   'open-shop': void;
+  /** Game → UI: open the town panel. */
+  'open-town': void;
+  /** Game → UI: the noticeboard in the town square. */
+  'open-notices': void;
+  /** Game → UI: a mailbox: '' for mine (read my notes), or a household id (leave them a note). */
+  'open-mail': string;
+  /** UI → Game: walk home (from the town panel). */
+  'go-home': void;
   /** UI → Game: start placing this piece of furniture (by its id). */
   place: string;
   /** UI → Game: start moving furniture around. */
@@ -66,3 +74,4 @@ export const bus = {
 
 /** The on-screen joystick on touch screens: a direction with length 0..1, read by the scenes every frame. */
 export const stick = { x: 0, y: 0 };
+if (import.meta.env.DEV) (window as unknown as { __bus: typeof bus }).__bus = bus;

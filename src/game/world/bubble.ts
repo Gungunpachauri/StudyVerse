@@ -51,4 +51,8 @@ export class Bubble {
     }
     if (!this.fading && this.hideAt > this.scene.time.now) this.box.setVisible(true);
   }
+
+  destroy() {
+    this.box.destroy();
+  }
 }

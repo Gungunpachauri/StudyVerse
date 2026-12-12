@@ -3,6 +3,7 @@ import { bus } from '../game/events';
 import { useStore } from 'zustand';
 import { firebaseConfigured, inviteFromUrl, inviteLink, joinIsland, signIn, signOutPlayer, watchMe, type Me, type Seat } from '../net/firebase';
 import { startTogether, stopTogether, together } from '../net/together';
+import { inviteFromUrl as townInviteFromUrl, startTown, stopTown, townsEnabled } from '../net/town';
 
 const NOT_JOINED = {
   'need-invite': 'This island is private. Ask your partner for their invite link.',
@@ -17,13 +18,23 @@ export function Account() {
   const partnerJoined = useStore(together, (s) => !!s.partner);
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(false);
-  const invited = !!inviteFromUrl();
+  const invited = townsEnabled ? !!townInviteFromUrl() : !!inviteFromUrl();
 
   useEffect(
     () =>
       watchMe(async (m) => {
         setMe(m);
         setSeat(null);
+        if (townsEnabled) {
+          // Towns (test town for now): find my town; an invite link opens the town panel to join.
+          if (!m) {
+            stopTown();
+            return;
+          }
+          await startTown(m).catch((e) => console.warn('[studyverse] town', e));
+          if (invited) bus.emit('open-town');
+          return;
+        }
         if (!m) return;
         try {
           const r = await joinIsland(m);
@@ -72,6 +83,7 @@ export function Account() {
 
   return (
     <>
+      {townsEnabled && <button onClick={() => bus.emit('open-town')}>Town</button>}
       {seat === 'one' && !partnerJoined && (
         <button
           onClick={async () => {
@@ -89,11 +101,12 @@ export function Account() {
         </button>
         {menu && (
           <span className="account-menu">
-            <small>{seat === 'one' ? 'Player one' : seat === 'two' ? 'Player two' : 'Not on the island yet'}</small>
+            <small>{townsEnabled ? 'Test town' : seat === 'one' ? 'Player one' : seat === 'two' ? 'Player two' : 'Not on the island yet'}</small>
             <button
               onClick={() => {
                 setMenu(false);
                 stopTogether();
+                if (townsEnabled) stopTown();
                 signOutPlayer();
               }}
             >

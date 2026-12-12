@@ -127,3 +127,44 @@ export function recolorLook(data: Uint8ClampedArray, look: Look) {
     if (to) [data[i], data[i + 1], data[i + 2]] = to;
   }
 }
+
+// ---------- LPC characters (the art experiment; see src/game/art/people.ts) ----------
+
+/** The LPC sheet of a base character (built by scripts/build-lpc.py): four 256px layer bands, 64x64 frames. */
+export const LPC = { frame: 64, band: 256, idleX: 0, walkX: 128, sitX: 704, layers: { skin: 0, legs: 1, top: 2, hair: 3 } } as const;
+/** LPC rows are up, left, down, right. */
+export const LPC_ROW: Record<Dir, number> = { up: 0, left: 1, down: 2, right: 3 };
+/** Each base's own colours in LPC, used for 'orig': hair, top and trousers. */
+const LPC_OWN: Record<Base, { hair: Ramp; top: Ramp; legs: Ramp }> = {
+  amelia: { hair: HAIR.brown, top: ['#f2c2cf', '#dd9cb0', '#b97a92', '#8c5a70'], legs: ['#8ea6d6', '#6f86b8', '#566a96', '#3f4e72'] },
+  alex: { hair: ['#9a6b45', '#7c5236', '#623f2b', '#4a2f22'], top: TOP.red, legs: ['#7a7f96', '#5f6378', '#4a4d60', '#383a4a'] },
+  adam: { hair: ['#a3ad66', '#808a4f', '#646d3e', '#4b5230'], top: TOP.purple, legs: ['#a68a6a', '#86704f', '#6a573c', '#4e402c'] },
+  bob: { hair: HAIR.black, top: ['#8f93b0', '#6f7392', '#575a76', '#43455c'], legs: ['#6b6b6b', '#555555', '#424242', '#323232'] },
+};
+
+/**
+ * Tints one LPC layer in place onto a 4-shade ramp: its distinct colours are ranked by brightness and spread over the
+ * ramp, light to dark; the darkest (the outline) goes darker still, so the outline stays an outline.
+ */
+export function tintLayer(data: Uint8ClampedArray, ramp: Ramp) {
+  const lum = (k: number) => 0.3 * (k >> 16) + 0.59 * ((k >> 8) & 255) + 0.11 * (k & 255);
+  const seen = new Set<number>();
+  for (let i = 0; i < data.length; i += 4) if (data[i + 3]) seen.add(key(data[i], data[i + 1], data[i + 2]));
+  const colours = [...seen].sort((a, b) => lum(b) - lum(a));
+  if (!colours.length) return;
+  const map = new Map<number, number[]>();
+  const outline = lum(colours[colours.length - 1]) < 60 ? colours.pop()! : null;
+  colours.forEach((c, i) => map.set(c, hex(ramp[colours.length < 2 ? 1 : Math.round((i * (ramp.length - 1)) / (colours.length - 1))])));
+  if (outline !== null) map.set(outline, hex(ramp[ramp.length - 1]).map((v) => Math.round(v * 0.55)));
+  for (let i = 0; i < data.length; i += 4) {
+    if (!data[i + 3]) continue;
+    const to = map.get(key(data[i], data[i + 1], data[i + 2]));
+    if (to) [data[i], data[i + 1], data[i + 2]] = to;
+  }
+}
+
+/** The ramps an LPC look is drawn with: the chosen colours, or the base's own for 'orig'. */
+export function lpcRamps(look: Look): { hair: Ramp; top: Ramp; legs: Ramp } {
+  const own = LPC_OWN[look.base];
+  return { hair: HAIR[look.hair] ?? own.hair, top: TOP[look.top] ?? own.top, legs: own.legs };
+}

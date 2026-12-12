@@ -5,6 +5,8 @@ import { BootScene } from './scenes/BootScene';
 import { IslandScene } from './scenes/IslandScene';
 import { LibraryScene } from './scenes/LibraryScene';
 import { HouseScene } from './scenes/HouseScene';
+import { TownScene } from './scenes/TownScene';
+import { CafeScene } from './scenes/CafeScene';
 
 /** Mounts the Phaser game into a div. React draws the menus on top; Phaser only draws the world. */
 export function PhaserGame() {
@@ -21,7 +23,7 @@ export function PhaserGame() {
       scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
       physics: { default: 'arcade', arcade: { debug: false } },
       input: { keyboard: { target: window } },
-      scene: [BootScene, IslandScene, LibraryScene, HouseScene],
+      scene: [BootScene, IslandScene, TownScene, LibraryScene, HouseScene, CafeScene],
       banner: false,
       fps: { target: 60, forceSetTimeOut: FORCE_TIMEOUT_LOOP },
     });

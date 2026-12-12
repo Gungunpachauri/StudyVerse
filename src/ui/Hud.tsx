@@ -11,7 +11,7 @@ const SKY_LABEL: Record<SkyMode, string> = { auto: 'Sky: real time', day: 'Sky: 
 const SKY_NEXT: Record<SkyMode, SkyMode> = { auto: 'day', day: 'dusk', dusk: 'night', night: 'auto' };
 const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 
-export function Hud({ onStudy, onJournal, onLook, onMap, onDecorate, onChat }: { onStudy: () => void; onJournal: () => void; onLook: () => void; onMap: () => void; onDecorate?: () => void; onChat: () => void }) {
+export function Hud({ onStudy, onJournal, onLook, onMap, onDecorate, onChat }: { onStudy: () => void; onJournal: () => void; onLook: () => void; onMap?: () => void; onDecorate?: () => void; onChat: () => void }) {
   const xp = useGame((s) => s.xp);
   const coins = useGame((s) => s.coins);
   const sky = useGame((s) => s.settings.sky);
@@ -59,9 +59,11 @@ export function Hud({ onStudy, onJournal, onLook, onMap, onDecorate, onChat }: {
         <button onClick={onChat} title="Say something (T)">
           Chat
         </button>
-        <button onClick={onMap} title="Island map (M)">
-          Map
-        </button>
+        {onMap && (
+          <button onClick={onMap} title="Map (M)">
+            Map
+          </button>
+        )}
         <button className="ghost" onClick={() => game().setSky(SKY_NEXT[sky])}>
           {SKY_LABEL[sky]}
         </button>

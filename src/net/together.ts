@@ -7,7 +7,7 @@ import { cleanHome, type HomeItem } from '../logic/home';
 
 // Live state of the two-player session. Transient: never saved locally, rebuilt from Firebase on every visit.
 
-export type SceneName = 'island' | 'library' | 'house';
+export type SceneName = 'island' | 'library' | 'house' | 'cafe';
 export type Dir = 'down' | 'left' | 'right' | 'up';
 
 /** Where a player is and what they are doing, a few times a second while they move. */
@@ -95,7 +95,7 @@ export function startTogether(me: Me, seat: Seat) {
     }),
   );
 
-  syncHome();
+  subs.push(syncHomeAt('island/home'));
 
   // Find the partner's seat, then follow their profile, presence and pose.
   const partnerSeat: Seat = seat === 'one' ? 'two' : 'one';
@@ -127,12 +127,14 @@ export function startTogether(me: Me, seat: Seat) {
 }
 
 /**
- * Our house's furniture is shared: one copy under island/home, one entry per piece, so two people placing
- * things at the same time do not overwrite each other. Pieces bought before signing in are added to it.
+ * Our house's furniture is shared: one copy in the database (island/home, or the household's home in a town), one
+ * entry per piece, so two people placing things at the same time do not overwrite each other. Pieces bought before
+ * signing in are added to it. Returns a function that stops syncing.
  */
-function syncHome() {
-  if (!db) return;
-  const homeRef = ref(db, 'island/home');
+export function syncHomeAt(path: string): Unsubscribe {
+  if (!db) return () => {};
+  const homeRef = ref(db, path);
+  const subs: Unsubscribe[] = [];
   const byId = (list: HomeItem[]) => Object.fromEntries(list.map((h) => [h.id, h]));
   let fromServer = false;
   let first = true;
@@ -158,6 +160,7 @@ function syncHome() {
       if (changed.length) update(homeRef, byId(changed)).catch(() => {});
     }),
   );
+  return () => subs.forEach((u) => u());
 }
 
 export function stopTogether() {

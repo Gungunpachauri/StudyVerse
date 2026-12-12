@@ -3,7 +3,8 @@ import { Modal } from './Modal';
 import { game } from '../store/store';
 import { myLook, together } from '../net/together';
 import { BASE_IDS, BASES, HAIR, HAIR_IDS, PERSON, personFrames, randomLook, swatch, TOP, TOP_IDS, type Dir, type Look } from '../logic/people';
-import { composePerson, loadBase } from '../game/art/personSheet';
+import { composeLpc, composePerson, loadBase, loadImage, lpcUrl } from '../game/art/personSheet';
+import { LPC_PEOPLE, PERSON_K } from '../game/art/people';
 
 const ROOT = import.meta.env.BASE_URL;
 const TURN: Dir[] = ['down', 'left', 'up', 'right'];
@@ -14,8 +15,8 @@ function PersonPreview({ look, scale = 5 }: { look: Look; scale?: number }) {
   useEffect(() => {
     let sheet: HTMLCanvasElement | null = null;
     let alive = true;
-    loadBase(ROOT, look)
-      .then((src) => alive && (sheet = composePerson(src, look)))
+    (LPC_PEOPLE ? loadImage(lpcUrl(ROOT, look)).then((img) => composeLpc(img, look)) : loadBase(ROOT, look).then((src) => composePerson(src, look)))
+      .then((built) => alive && (sheet = built))
       .catch(() => {});
     let tick = 0;
     const timer = setInterval(() => {
@@ -28,8 +29,9 @@ function PersonPreview({ look, scale = 5 }: { look: Look; scale?: number }) {
       ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, c.width, c.height);
       // Skip the empty space above the head.
-      const sy = Math.floor(f / PERSON.cols) * PERSON.h + PERSON.top;
-      ctx.drawImage(sheet, (f % PERSON.cols) * PERSON.w, sy, PERSON.w, PERSON.h - PERSON.top, 0, 0, PERSON.w * scale, (PERSON.h - PERSON.top) * scale);
+      const K = PERSON_K;
+      const sy = (Math.floor(f / PERSON.cols) * PERSON.h + PERSON.top) * K;
+      ctx.drawImage(sheet, (f % PERSON.cols) * PERSON.w * K, sy, PERSON.w * K, (PERSON.h - PERSON.top) * K, 0, 0, PERSON.w * scale, (PERSON.h - PERSON.top) * scale);
       tick++;
     }, 100);
     return () => {

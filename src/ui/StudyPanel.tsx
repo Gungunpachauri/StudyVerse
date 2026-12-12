@@ -4,6 +4,11 @@ import { game, MIST_MAX_STEPS, MODES, useGame } from '../store/store';
 import type { ModeId, PowerId } from '../store/types';
 import { Modal } from './Modal';
 import { sound } from './sound';
+import { useStore } from 'zustand';
+import { TIME_SCALE } from '../config';
+import { townsEnabled } from '../net/town';
+import { firstName, live, tableRunning } from '../net/townLive';
+import { TOWN_DESKS } from '../game/world/townLibrary';
 
 const LENGTHS = [15, 25, 30, 45, 50, 60];
 // Remembered between openings, so the usual setup is one click away.
@@ -15,7 +20,17 @@ const last: { subjectId: string | null; topicId: string | null; mode: ModeId | n
   power: 'explore',
 };
 
-export function StudyPanel({ onClose }: { onClose: () => void }) {
+/** Where the study panel was opened: the library has shared tables; everywhere else you study at your seat. */
+type Where = 'island' | 'library' | 'house' | 'cafe' | 'visit';
+const TITLES: Record<Where, string> = {
+  library: 'A library study table',
+  cafe: 'Study at the café',
+  house: 'Study at home',
+  visit: 'Study here',
+  island: 'Study right here',
+};
+
+export function StudyPanel({ onClose, where = 'library' }: { onClose: () => void; where?: Where }) {
   const subjects = useGame(useShallow((s) => s.subjects.filter((x) => !x.archived)));
   const mistDone = useGame((s) => s.mistSteps >= MIST_MAX_STEPS);
   const anyPlanted = useGame((s) => s.plots.some((p) => p.kind && p.stage < 3));
@@ -42,8 +57,15 @@ export function StudyPanel({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const start = () => {
-    const len = Math.min(180, Math.max(1, Math.round(minutes)));
+  // Town library: a timer already running at this table can be joined, so everyone there finishes together.
+  const desk = useStore(live, (s) => s.desk);
+  const tables = useStore(live, (s) => s.tables);
+  // Shared table timers are the library's own: everywhere else you study at your own pace.
+  const table = townsEnabled && where === 'library' && desk !== null ? tables[TOWN_DESKS[desk]?.table] : undefined;
+  const tableLeft = table && tableRunning(table) ? Math.floor(((table.endsAt - Date.now()) * TIME_SCALE) / 60000) : 0;
+
+  const start = (fixed?: number) => {
+    const len = Math.min(180, Math.max(1, Math.round(fixed ?? minutes)));
     Object.assign(last, { subjectId, topicId: validTopic, mode, minutes: len, power });
     sound.start();
     game().startSession({ subjectId, topicId: validTopic, mode, power, plannedMin: len });
@@ -51,8 +73,31 @@ export function StudyPanel({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Modal title="The study desk" onClose={onClose}>
+    <Modal title={townsEnabled ? TITLES[where] : 'The study desk'} onClose={onClose}>
       <p className="lead">What are you focusing on? Everything here is optional except the length.</p>
+      {townsEnabled && where === 'library' && tableLeft < 1 && (
+        <p className="small table-hint">
+          <b>Study tables:</b> anyone who sits at your table can join your timer, and you all finish together.
+        </p>
+      )}
+      {townsEnabled && where !== 'library' && (
+        <p className="small table-hint">
+          {where === 'island'
+            ? 'You will study on the bench or blanket you are near (or at the library if none is close). '
+            : 'You will study at your seat (or the nearest free one). '}
+          Want company? Library tables share one timer, so everyone there finishes together.
+        </p>
+      )}
+      {tableLeft >= 1 && (
+        <div className="table-join">
+          <p className="small">
+            <b>{firstName(table!.name)}</b> started a timer at this table: <b>{tableLeft} min</b> left. Join it and you all finish together.
+          </p>
+          <button className="primary" onClick={() => start(tableLeft)}>
+            Join the table ({tableLeft} min)
+          </button>
+        </div>
+      )}
 
       <label className="field-label" htmlFor="subject">
         Subject
@@ -168,7 +213,7 @@ export function StudyPanel({ onClose }: { onClose: () => void }) {
       </div>
 
       <div className="actions">
-        <button className="primary" onClick={start} disabled={!minutes || minutes < 1 || minutes > 180}>
+        <button className="primary" onClick={() => start()} disabled={!minutes || minutes < 1 || minutes > 180}>
           Start {Math.round(minutes) || ''} minutes
         </button>
         <button className="ghost" onClick={onClose}>
