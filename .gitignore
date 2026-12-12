@@ -19,3 +19,13 @@ docs/art-packs.html
 # Firebase: which project to deploy to (kept private), and the CLI's cache
 .firebaserc
 .firebase/
+
+# Database backups (players' data)
+backups/
+
+# Firebase emulator test data
+emulator-data/
+
+# Design documents and design boards stay on this computer only
+docs/
+studyverse-design/
