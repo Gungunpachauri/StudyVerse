@@ -43,12 +43,18 @@
         }
       }
     },
+    "makers": {
+      "$uid": {
+        ".read": "$uid === auth.uid",
+        ".write": false
+      }
+    },
     "towns": {
       "$town": {
         ".validate": "$town.matches(/^[A-Za-z0-9_-]{4,40}$/)",
         "info": {
           ".read": "auth != null && root.child('towns').child($town).child('members').child(auth.uid).exists()",
-          ".write": "auth != null && !data.exists() && newData.child('owner').val() === auth.uid",
+          ".write": "auth != null && !data.exists() && newData.child('owner').val() === auth.uid && root.child('makers').child(auth.uid).val() === true",
           ".validate": "newData.hasChildren(['name', 'owner', 'createdAt'])",
           "name": {
             ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40"

@@ -42,7 +42,8 @@ place_ok = f"{TM} && (!$place.beginsWith('house-') || ({hm(PLACE_HH)}) || ({visi
 town = {
     "info": {
         ".read": TM,
-        ".write": "auth != null && !data.exists() && newData.child('owner').val() === auth.uid",
+        # Only town makers (listed by hand in the Firebase console under /makers) can start a town.
+        ".write": "auth != null && !data.exists() && newData.child('owner').val() === auth.uid && root.child('makers').child(auth.uid).val() === true",
         ".validate": "newData.hasChildren(['name', 'owner', 'createdAt'])",
         "name": {".validate": name()},
         "owner": {".validate": "newData.isString()"},
@@ -374,6 +375,8 @@ rules = {
                 **NOTHING_ELSE,
             }
         },
+        # Who may start a town: set by hand in the console, never by the game.
+        "makers": {"$uid": {".read": "$uid === auth.uid", ".write": False}},
         "towns": {"$town": {".validate": "$town.matches(/^[A-Za-z0-9_-]{4,40}$/)", **town}},
     }
 }

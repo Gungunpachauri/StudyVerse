@@ -13,8 +13,9 @@ const stranger = () => env.unauthenticatedContext().database();
 const T = 'towns/maple';
 const now = () => Date.now();
 
-/** Gungun creates the town "Maple" with invite code maplecode1. */
+/** Gungun (a town maker) creates the town "Maple" with invite code maplecode1. */
 async function createTown() {
+  await env.withSecurityRulesDisabled((c) => c.database().ref('makers/gungun').set(true));
   await assertSucceeds(
     as('gungun')
       .ref()
@@ -72,6 +73,16 @@ beforeAll(async () => {
 });
 afterAll(() => env.cleanup());
 beforeEach(() => env.clearDatabase());
+
+describe('starting a town', () => {
+  it('only a town maker can start one, and nobody can make themselves a maker', async () => {
+    const info = { name: 'Mine', owner: 'stranger', createdAt: now() };
+    await assertFails(as('stranger').ref('towns/mine/info').set(info));
+    await assertFails(as('stranger').ref('makers/stranger').set(true));
+    await assertFails(as('stranger').ref('makers/gungun').once('value'));
+    await createTown();
+  });
+});
 
 describe('creating and joining a town', () => {
   it('lets someone create a town and become its owner', async () => {
