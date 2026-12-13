@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { bus, isUiBlocking, stick, whereAmI } from '../events';
+import { bus, hearing, pendingWalk, isUiBlocking, stick, whereAmI } from '../events';
 import { gameStore, subjectById } from '../../store/store';
 import { setStudyPlace, type StudyPlace } from '../studyPlace';
 import { levelFromXp } from '../../logic/rewards';
@@ -8,11 +8,15 @@ import { ensurePerson, PERSON_K, PERSON_SCALE, personAnim, personKey, seatAnim }
 import { DEFAULT_LOOK, isSeatPose, PERSON, type Look, type SeatPose } from '../../logic/people';
 import { roomItemSize, type RoomItem } from '../art/generate';
 import { SEATS, sitDepth } from '../world/furniture';
-import { Bubble } from '../world/bubble';
+import { Bubble, emoteOf } from '../world/bubble';
 import { myLook, publishPose, together, type SceneName } from '../../net/together';
 import { peers, someoneSittingAt, type Peer } from '../../net/peers';
 import { publishHere, setPlace } from '../../net/townLive';
 import { townsEnabled } from '../../net/town';
+import { breakTime } from '../../store/breakTime';
+import { activeMinutes } from '../../logic/time';
+import { TIME_SCALE } from '../../config';
+import { tagLook } from '../world/tags';
 
 /** Someone else drawn in this place: their character, name tag and chat bubble. */
 interface PeerView {
@@ -70,14 +74,24 @@ export abstract class WorldScene extends Phaser.Scene {
   private trail: { x: number; y: number }[] = [];
   private lastPrompt = '';
   private skyOverlay!: Phaser.GameObjects.Rectangle;
-  private cleanups: (() => void)[] = [];
+  protected cleanups: (() => void)[] = [];
   /** Texture keys of the two characters currently drawn. */
   protected myKey = '';
   private views = new Map<string, PeerView>();
   private myBubble!: Bubble;
+  private myTag!: Phaser.GameObjects.Text;
+  private cup?: Phaser.GameObjects.Container;
+  private tagTimer = 0;
 
   protected setupWorld(worldW: number, worldH: number, spawnX: number, spawnY: number, dir: Dir) {
     this.dir = dir;
+    // Phaser reuses a scene object when it starts again, so state from the last visit is still here: a fade out
+    // froze the player, or they left while sitting or rowing. Start every visit free to walk.
+    this.frozen = false;
+    this.built = false;
+    this.sitting = false;
+    this.furnSeat = null;
+    this.target = null;
     this.physics.world.setBounds(0, 0, worldW, worldH);
 
     this.myKey = this.readyKey(myLook());
@@ -91,6 +105,12 @@ export abstract class WorldScene extends Phaser.Scene {
     this.setupPeers();
     // Chat: a bubble over my head when I say something (the others' bubbles are in their views).
     this.myBubble = new Bubble(this);
+    hearing.hears = (uid) => {
+      const p = peers.getState().list.find((x) => x.uid === uid);
+      return !p || this.hears(p);
+    };
+    this.myTag = this.add.text(0, 0, '', {}).setOrigin(0.5, 1).setResolution(4).setDepth(8500);
+    this.tagTimer = 0;
     this.cleanups.push(
       together.subscribe((s, prev) => {
         if (s.mySay && s.mySay !== prev.mySay) this.myBubble.say(s.mySay.text);
@@ -117,6 +137,8 @@ export abstract class WorldScene extends Phaser.Scene {
     this.refitCamera(worldW, worldH);
     // Starting or ending a session changes the bars on screen.
     this.cleanups.push(gameStore.subscribe((s, prev) => !!s.active !== !!prev.active && this.refitCamera(worldW, worldH)));
+    // Every session remembers where it happened (the library card and the journal read it).
+    this.cleanups.push(gameStore.subscribe((s, prev) => s.active && !prev.active && gameStore.getState().tagActive({ place: this.sceneName() })));
     const onResize = () => this.fitZoom(worldW, worldH);
     this.scale.on('resize', onResize);
     this.cleanups.push(() => this.scale.off('resize', onResize));
@@ -144,6 +166,18 @@ export abstract class WorldScene extends Phaser.Scene {
     this.skyOverlay = this.add.rectangle(0, 0, 8000, 8000, 0xffffff).setScrollFactor(0).setDepth(9000).setBlendMode(Phaser.BlendModes.MULTIPLY);
     this.applySky();
     this.cleanups.push(gameStore.subscribe((s, prev) => s.settings.sky !== prev.settings.sky && this.applySky()));
+    // The town map's "Walk there" from inside a building: step out of the door, then the town walks you over.
+    if (townsEnabled && this.scene.key !== 'Town')
+      this.cleanups.push(
+        bus.on('walk-to', (d) => {
+          if (gameStore.getState().active) return bus.emit('toast', 'Finish or end your session first, then head out.');
+          pendingWalk.to = d;
+          const from = this.sceneName();
+          this.frozen = true;
+          this.cameras.main.fadeOut(220, 40, 30, 50);
+          this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start('Town', { from: from === 'island' ? undefined : from }));
+        }),
+      );
     this.setupStudyLight();
     this.time.addEvent({ delay: 60000, loop: true, callback: () => this.applySky() });
 
@@ -162,7 +196,8 @@ export abstract class WorldScene extends Phaser.Scene {
   }
 
   protected sceneName(): SceneName {
-    return this.scene.key === 'Library' ? 'library' : this.scene.key === 'House' ? 'house' : this.scene.key === 'Cafe' ? 'cafe' : 'island';
+    const k = this.scene.key;
+    return k === 'Library' ? 'library' : k === 'House' ? 'house' : k === 'Cafe' ? 'cafe' : k === 'Hub' ? 'hub' : k === 'Garden' ? 'garden' : 'island';
   }
 
   /** The town place this scene is (towns only): street, library, cafe, or a house. */
@@ -208,6 +243,38 @@ export abstract class WorldScene extends Phaser.Scene {
     this.refreshMyLook();
   }
 
+  /** What others see of me: when my session ends and its subject, or when my break ends. */
+  private statusForPose(): { focus: number | null; subj: string | null; brk: number | null } {
+    const g = gameStore.getState();
+    const a = g.active;
+    if (a && a.pausedAt === null) {
+      const left = (a.plannedMin - activeMinutes(a, Date.now(), TIME_SCALE)) * (60000 / TIME_SCALE);
+      return { focus: Math.round(Date.now() + left), subj: subjectById(g.subjects, a.subjectId)?.name.slice(0, 24) ?? null, brk: null };
+    }
+    const b = breakTime.getState().endsAt;
+    return { focus: null, subj: null, brk: b && b > Date.now() ? b : null };
+  }
+
+  /** What a peer's name tag shows (a place can fold table-mates into one table tag). */
+  protected peerTagStatus(p: Peer): { focus?: number | null; brk?: number | null } {
+    return p.pose ?? {};
+  }
+
+  /** What my own name tag shows. */
+  protected myTagStatus(st: { focus: number | null; brk: number | null }): { focus?: number | null; brk?: number | null } {
+    return st;
+  }
+
+  /** Whether their name tag is hidden from me here (the Islet: others see it's taken, not who). */
+  protected peerAnonymous(_p: Peer): boolean {
+    return false;
+  }
+
+  /** Whether their chat bubble reaches me here (the library whispers). Emotes always do. */
+  protected hears(_p: Peer): boolean {
+    return true;
+  }
+
   private makeView(p: Peer): PeerView {
     const key = this.readyKey(p.look);
     const sprite = this.add.sprite(p.pose?.x ?? 0, p.pose?.y ?? 0, key, 0).setOrigin(0.5, 1).setScale(PERSON_SCALE).setVisible(false);
@@ -251,15 +318,15 @@ export abstract class WorldScene extends Phaser.Scene {
           })
           .catch((e) => console.warn('[studyverse] character', e));
       }
-      if (v.tag.text !== p.name.split(' ')[0]) v.tag.setText(p.name.split(' ')[0]);
+      tagLook(v.tag, p.name.split(' ')[0], this.peerTagStatus(p), false);
       if (p.say && p.say.at !== v.lastSay) {
         v.lastSay = p.say.at;
-        v.bubble.say(p.say.text);
+        if (emoteOf(p.say.text) !== null || this.hears(p)) v.bubble.say(p.say.text);
       }
       const pose = p.pose;
       const here = !!pose && pose.scene === scene;
       v.sprite.setVisible(here);
-      v.tag.setVisible(here);
+      v.tag.setVisible(here && !this.peerAnonymous(p));
       if (!pose || !here) {
         v.placed = false;
         v.bubble.follow(v.sprite.x, v.tag.y - 9, false);
@@ -299,7 +366,8 @@ export abstract class WorldScene extends Phaser.Scene {
       // Close in, so people and houses read big: about 15 tiles across a laptop window at 4x, more zoom on big screens.
       const base = Phaser.Math.Clamp(Math.floor(Math.min(width / 240, height / 150)), 2, 6);
       cam.setZoom(Phaser.Math.Clamp(base + this.zoomBias, 2, 8));
-      cam.setBounds(0, 0, worldW, worldH);
+      const pad = this.cameraPad();
+      cam.setBounds(-pad, -pad, worldW + 2 * pad, worldH + 2 * pad);
       this.roomView = null;
       return;
     }
@@ -345,6 +413,10 @@ export abstract class WorldScene extends Phaser.Scene {
   protected wholeRoom(): boolean {
     return false;
   }
+  /** Outdoors: how far past the map's edge the camera may look (the town's open sea). */
+  protected cameraPad(): number {
+    return 0;
+  }
   /** While a room is bigger than the screen: keep the player in view, never showing past the room's edges. */
   private roomView: { worldW: number; worldH: number; top: number; bottom: number; z: number } | null = null;
   private followRoom() {
@@ -389,10 +461,15 @@ export abstract class WorldScene extends Phaser.Scene {
 
   protected applySky() {
     this.phase = skyPhase(gameStore.getState().settings.sky);
-    this.skyOverlay.setFillStyle(this.indoorTint() ?? SKY_TINT[this.phase]);
+    this.skyOverlay.setFillStyle(this.indoorTint() ?? this.outdoorTint() ?? SKY_TINT[this.phase]);
     const lit = this.phase !== 'day' || this.indoorTint() !== null;
     this.glows.forEach((l) => l.setVisible(lit));
     this.onSky(this.phase);
+  }
+
+  /** Outdoor scenes with finer light (the garden's morning and golden hour) return their own tint. */
+  protected outdoorTint(): number | null {
+    return null;
   }
 
   /** Indoors scenes return a warm tint; outdoors return null to follow the sky. */
@@ -408,8 +485,12 @@ export abstract class WorldScene extends Phaser.Scene {
    */
   private studyDim?: Phaser.GameObjects.Image;
   private studyGlow?: Phaser.GameObjects.Image;
+  /** Whether the place fades to evening around you while you study (rooms do; outdoors does not). */
+  protected studyDims(): boolean {
+    return this.fixedCamera();
+  }
   private setupStudyLight() {
-    if (!this.fixedCamera()) return;
+    if (!this.studyDims()) return;
     this.studyDim = this.add.image(0, 0, 'dimmer').setScale(4).setDepth(8550).setBlendMode(Phaser.BlendModes.MULTIPLY).setAlpha(0);
     this.studyGlow = this.add.image(0, 0, 'glow').setDisplaySize(90, 90).setDepth(9001).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0);
     const show = (on: boolean, instant = false) => {
@@ -443,7 +524,7 @@ export abstract class WorldScene extends Phaser.Scene {
   private onKey(e: KeyboardEvent) {
     if (isUiBlocking() || this.frozen) return;
     if (e.key === 'e' || e.key === 'E' || e.key === ' ' || e.key === 'Enter') this.tryInteract();
-    if ((e.key === 'q' || e.key === 'Q') && this.sitting) this.turnAround();
+    if ((e.key === 'r' || e.key === 'R') && this.sitting) this.turnAround();
   }
 
   /** Hook: Q while sitting. Seats that can be sat on either way round (benches) turn you to face the other way. */
@@ -530,6 +611,19 @@ export abstract class WorldScene extends Phaser.Scene {
     this.target = new Phaser.Math.Vector2(wx, wy + 4);
   }
 
+  /** Walk toward a point (stops at the first thing in the way, like a tap). */
+  protected walkTowards(x: number, y: number) {
+    this.target = new Phaser.Math.Vector2(x, y);
+  }
+
+  /** Arrow keys or the joystick took over (a planned walk stops). */
+  protected onManualMove() {}
+
+  /** Whether I am still walking toward a target. */
+  protected walking() {
+    return !!this.target;
+  }
+
   private active() {
     return this.interactables.filter((i) => !i.when || i.when());
   }
@@ -584,6 +678,7 @@ export abstract class WorldScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number) {
+    this.built = true;
     const dt = Math.min(0.05, delta / 1000);
     const body = this.player.body as Phaser.Physics.Arcade.Body;
     let vx = 0;
@@ -604,7 +699,10 @@ export abstract class WorldScene extends Phaser.Scene {
         vx = stick.x;
         vy = stick.y;
       }
-      if (vx || vy) this.target = null;
+      if (vx || vy) {
+        this.target = null;
+        this.onManualMove();
+      }
       else if (this.target) {
         const dx = this.target.x - this.player.x;
         const dy = this.target.y - this.player.y;
@@ -643,6 +741,7 @@ export abstract class WorldScene extends Phaser.Scene {
       sitting: this.sitting,
       seat: this.sitting ? this.seatPose : null,
       z: this.furnSeat ? this.furnSeat.depth : null,
+      ...this.statusForPose(),
     };
     if (townsEnabled) publishHere(pose);
     else publishPose(pose);
@@ -650,7 +749,23 @@ export abstract class WorldScene extends Phaser.Scene {
     this.updateCamera(dt, len > 0 ? vx : 0, len > 0 ? vy : 0);
     this.followStudyLight();
     const lying = this.sitting && this.seatPose === 'lie';
-    this.myBubble.follow(this.player.x, this.player.y - (lying ? 18 : PERSON.h), true);
+    this.myTag.setPosition(Math.round(this.player.x), Math.round(this.player.y - (lying ? 18 : PERSON.h)));
+    this.tagTimer -= dt;
+    if (this.tagTimer < 0) {
+      this.tagTimer = 0.5;
+      const st = this.statusForPose();
+      tagLook(this.myTag, (together.getState().me?.name || 'You').split(' ')[0], this.myTagStatus(st), true);
+      // A café drink waits beside me while I focus.
+      const g = gameStore.getState();
+      const cup = !!g.active && !!g.treat && this.sitting;
+      if (cup && !this.cup) this.cup = this.add.container(0, 0, [this.add.rectangle(0, 0, 5, 5, 0xfbf3df).setStrokeStyle(1, 0x754c60), this.add.rectangle(0, -3, 3, 1, 0x8a5a3c)]);
+      if (!cup && this.cup) {
+        this.cup.destroy();
+        this.cup = undefined;
+      }
+      this.cup?.setPosition(Math.round(this.player.x + 10), Math.round(this.player.y - 14)).setDepth(this.player.depth + 2);
+    }
+    this.myBubble.follow(this.player.x, this.myTag.y - 9, true);
 
     const last = this.trail[this.trail.length - 1];
     if (!last || Math.hypot(last.x - this.player.x, last.y - this.player.y) > 2) {
@@ -697,6 +812,11 @@ export abstract class WorldScene extends Phaser.Scene {
     return Infinity;
   }
 
+  /** Hook: no free seat at all. Places where you can sit anywhere (the garden's grass) sit you down and return true. */
+  protected sitOnGround(): boolean {
+    return false;
+  }
+
   /** Hook: no free seat near enough. Most scenes send you to the library. */
   protected studyElsewhere() {}
 
@@ -722,6 +842,8 @@ export abstract class WorldScene extends Phaser.Scene {
         if (this.sitting) break;
       }
     }
+    // Outdoors (the garden): no free seat, so you sit down on the grass right where you are.
+    if (!this.sitting && this.sitOnGround() && animate) bus.emit('toast', 'Every seat is taken, so you sit on the grass. Any open spot works.');
     if (!this.sitting) {
       if (animate) bus.emit('toast', 'No free seat nearby, so off to the library!');
       this.studyElsewhere();
@@ -737,13 +859,17 @@ export abstract class WorldScene extends Phaser.Scene {
    * Sit on a picnic blanket whose top-left is (px, py): two places on the blanket, facing you. Returns whether you
    * sat down (false: both places are taken).
    */
-  protected sitAtPicnic(px: number, py: number): boolean {
-    const spot = [px + 12, px + 26].map((x) => ({ x, y: py + 24 })).find((p) => !this.partnerAt(p.x, p.y));
+  protected sitAtPicnic(px: number, py: number, seats: 2 | 4 | 6 = 2): boolean {
+    // Two places on the small blanket; the big ones have a back row and a front row.
+    const per = seats / (seats === 2 ? 1 : 2);
+    const rows = seats === 2 ? [py + 24] : [py + 22, py + 34];
+    const spots = rows.flatMap((y) => Array.from({ length: per }, (_, i) => ({ x: px + 12 + i * 15, y })));
+    const spot = spots.find((p) => !this.partnerAt(p.x, p.y));
     if (!spot) {
-      bus.emit('toast', 'Both places on the blanket are taken.');
+      bus.emit('toast', 'Every place on the blanket is taken.');
       return false;
     }
-    this.sitOn(spot.x, spot.y, 'front', spot.y + 1, px + 18, py + 30);
+    this.sitOn(spot.x, spot.y, 'front', spot.y + 1, spot.x + 6, rows[rows.length - 1] + 6);
     return true;
   }
 
@@ -810,7 +936,30 @@ export abstract class WorldScene extends Phaser.Scene {
     this.dir = 'down';
   }
 
-  /** Interactions for every seat among these pieces: sit on a free spot, or lie in bed. */
+  /** True once the place is fully built (its first frame), so every table and wall is in place. */
+  private built = false;
+
+  /** Whether I could stand with my feet at (x, y): nothing solid there and no water. */
+  protected standFree(x: number, y: number): boolean {
+    const b = this.player.body as Phaser.Physics.Arcade.Body;
+    // Where the body would be with my feet at (x, y) (from the sprite, as the body only catches up on the next step).
+    const bx = x + this.player.scaleX * (b.offset.x - this.player.displayOriginX);
+    const by = y + this.player.scaleY * (b.offset.y - this.player.displayOriginY);
+    if (this.physics.overlapRect(bx + 0.5, by + 0.5, b.width - 1, b.height - 1, false, true).length) return false;
+    const { width, height } = this.physics.world.bounds;
+    if (bx < 0 || by < 0 || bx + b.width > width || by + b.height > height) return false;
+    for (const layer of this.children.list) {
+      if (!(layer instanceof Phaser.Tilemaps.TilemapLayer)) continue;
+      for (const [cx, cy] of [[bx + 0.5, by + 0.5], [bx + b.width - 0.5, by + 0.5], [bx + 0.5, by + b.height - 0.5], [bx + b.width - 0.5, by + b.height - 0.5]]) {
+        if (layer.getTileAtWorldXY(cx, cy, true)?.collides) return false;
+      }
+    }
+    return true;
+  }
+
+  /** Interactions for every seat among these pieces: sit on a free spot, or lie in bed. Each seat is offered from the
+   *  first open side next to it (in front, then behind, then either end, low or halfway up), so a chair on the far side of a table is
+   *  reached from behind it instead of from on top of the table. */
   protected seatsFor(pieces: { item: RoomItem; x: number; y: number }[]): Interactable[] {
     const out: Interactable[] = [];
     for (const p of pieces) {
@@ -818,10 +967,31 @@ export abstract class WorldScene extends Phaser.Scene {
       if (!seat) continue;
       const { w, h } = roomItemSize(p.item);
       const bottom = p.y + h;
-      const stand = seat.from ? { x: p.x + seat.from.dx, y: p.y + seat.from.dy } : { x: p.x + w / 2, y: bottom + 9 };
+      // A seat's own approach (`from`) comes first when it has one; the open sides are the fallback.
+      const sides = [
+        ...(seat.from ? [{ x: p.x + seat.from.dx, y: p.y + seat.from.dy }] : []),
+        { x: p.x + w / 2, y: bottom + 9 },
+        { x: p.x + w / 2, y: p.y - 3 },
+        { x: p.x - 7, y: bottom - 3 },
+        { x: p.x + w + 7, y: bottom - 3 },
+        { x: p.x - 7, y: p.y + h / 2 },
+        { x: p.x + w + 7, y: p.y + h / 2 },
+      ];
+      let chosen: { x: number; y: number } | null = null;
+      const standAt = () => {
+        if (chosen) return chosen;
+        if (!this.built) return sides[0];
+        chosen = sides.find((c) => this.standFree(c.x, c.y)) ?? sides[0];
+        return chosen;
+      };
       out.push({
-        x: stand.x,
-        y: seat.from ? stand.y : bottom + 4,
+        get x() {
+          return standAt().x;
+        },
+        get y() {
+          const c = standAt();
+          return c === sides[0] && !seat.from ? bottom + 4 : c.y;
+        },
         r: Math.max(18, w / 2 + 6),
         label: seat.label,
         seat: seat.pose !== 'lie',
@@ -832,6 +1002,7 @@ export abstract class WorldScene extends Phaser.Scene {
             return;
           }
           // Lying people go between the bed and its duvet; sitters just in front of their seat.
+          const stand = standAt();
           this.sitOn(spot.x, spot.y, seat.pose, sitDepth(p.item, bottom), stand.x, stand.y);
           this.onSeated(seat.pose);
         },

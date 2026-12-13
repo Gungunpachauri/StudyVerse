@@ -53,7 +53,76 @@ export function buildPerson(game: Phaser.Game, l: Look): string | null {
   return key;
 }
 
+/**
+ * The sleeping frame (PERSON.lie), drawn from the standing face: the head laid on the pillow with its chin at the frame's
+ * bottom, and the eyes closed (eye pixels painted over with skin, a dark line where the lids meet). Both character sets
+ * get it this way: one's own lying frame has open eyes, the other has none.
+ */
+function drawSleeper(canvas: HTMLCanvasElement) {
+  const K = PERSON_K;
+  const [w, h] = [PERSON.w * K, PERSON.h * K];
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return;
+  const frame = (i: number) => [(i % PERSON.cols) * w, Math.floor(i / PERSON.cols) * h] as const;
+  const [sx, sy] = frame(personFrames('idle', 'down')[0]);
+  const [lx, ly] = frame(PERSON.lie);
+  // Where the chin is in the standing frame (world pixels from its top).
+  const chin = (LPC_PEOPLE ? 18 : 22) * K;
+  ctx.clearRect(lx, ly, w, h);
+  ctx.drawImage(canvas, sx, sy, w, chin, lx, ly + h - chin, w, chin);
+
+  const img = ctx.getImageData(lx, ly + h - chin, w, chin);
+  const d = img.data;
+  const at = (x: number, y: number) => (y * w + x) * 4;
+  const rgb = (i: number) => (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+  const luma = (i: number) => 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2];
+  // The face band: the rows just above the chin. The most common light colour in its middle is the skin.
+  const band0 = chin - 7 * K;
+  const count = new Map<number, number>();
+  let dark = -1;
+  let darkL = 999;
+  for (let y = 0; y < chin; y++)
+    for (let x = 0; x < w; x++) {
+      const i = at(x, y);
+      if (d[i + 3] < 200) continue;
+      if (luma(i) < darkL) [darkL, dark] = [luma(i), i];
+      // Skin is a warm tone (red over green over blue); hair of any colour in the bangs is not counted.
+      if (y >= band0 && x >= w / 3 && x < (2 * w) / 3 && luma(i) > 90 && d[i] > d[i + 1] && d[i + 1] > d[i + 2]) count.set(rgb(i), (count.get(rgb(i)) ?? 0) + 1);
+    }
+  const skin = [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (skin === undefined || dark < 0) return ctx.putImageData(img, lx, ly + h - chin);
+  const isSkin = (x: number, y: number) => x >= 0 && x < w && y >= 0 && y < chin && d[at(x, y) + 3] > 200 && rgb(at(x, y)) === skin;
+  const reach = 3 * K;
+  const eyes: [number, number][] = [];
+  // Eyes sit in the lowest rows of the face (above them are bangs): anything there that is not skin, with skin on both
+  // sides of it, is an eye.
+  for (let y = chin - (LPC_PEOPLE ? 5 : 4) * K; y < chin; y++)
+    for (let x = 1; x < w - 1; x++) {
+      const i = at(x, y);
+      if (d[i + 3] < 200 || rgb(i) === skin) continue;
+      let left = false;
+      let right = false;
+      for (let k = 1; k <= reach; k++) {
+        left ||= isSkin(x - k, y);
+        right ||= isSkin(x + k, y);
+      }
+      if (left && right) eyes.push([x, y]);
+    }
+  const [sr, sg, sb] = [(skin >> 16) & 255, (skin >> 8) & 255, skin & 255];
+  const [dr, dg, db] = [d[dark], d[dark + 1], d[dark + 2]];
+  for (const [x, y] of eyes) d.set([sr, sg, sb, 255], at(x, y));
+  // Closed lids: a dark line along the bottom row of each eye, one pixel wider so it reads as a curve.
+  const lowest = new Map<number, number>();
+  for (const [x, y] of eyes) lowest.set(x, Math.max(lowest.get(x) ?? 0, y));
+  for (const [x, y] of lowest) {
+    d.set([dr, dg, db, 255], at(x, y));
+    if (!lowest.has(x + 1) && isSkin(x + 1, y)) d.set([dr, dg, db, 255], at(x + 1, y));
+  }
+  ctx.putImageData(img, lx, ly + h - chin);
+}
+
 function add(game: Phaser.Game, key: string, canvas: HTMLCanvasElement) {
+  drawSleeper(canvas);
   const tex = game.textures.addCanvas(key, canvas);
   if (!tex) return;
   const K = PERSON_K;

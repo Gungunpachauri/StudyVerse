@@ -70,6 +70,27 @@ export const SEATS: Partial<Record<RoomItem, { pose: SeatPose; spots: SeatSpot[]
   chairLeft: { pose: 'chairL', label: 'Sit at the table', spots: [{ dx: 3, dy: 26 }] },
   // The top chair at a table is reached from behind (`from`, where you stand to sit and to get up).
   chairDown: { pose: 'front', label: 'Sit at the table', spots: [{ dx: 8, dy: 22 }], from: { dx: 8, dy: -2 } },
+  roseSofaL: { pose: 'sofaR', label: 'Sit on the sofa', spots: [{ dx: 16, dy: 30 }, { dx: 16, dy: 46 }] },
+  roseSofaR: { pose: 'sofaL', label: 'Sit on the sofa', spots: [{ dx: 15, dy: 30 }, { dx: 15, dy: 46 }] },
+  roseChairRight: { pose: 'chairR', label: 'Sit at the table', spots: [{ dx: 13, dy: 26 }] },
+  roseChairLeft: { pose: 'chairL', label: 'Sit at the table', spots: [{ dx: 3, dy: 26 }] },
+  roseChairDown: { pose: 'front', label: 'Sit at the table', spots: [{ dx: 8, dy: 22 }], from: { dx: 8, dy: -2 } },
+  sunChairRight: { pose: 'chairR', label: 'Sit at the table', spots: [{ dx: 13, dy: 26 }] },
+  sunChairLeft: { pose: 'chairL', label: 'Sit at the table', spots: [{ dx: 3, dy: 26 }] },
+  sunChairDown: { pose: 'front', label: 'Sit at the table', spots: [{ dx: 8, dy: 22 }], from: { dx: 8, dy: -2 } },
+  lilacChairRight: { pose: 'chairR', label: 'Sit at the desk', spots: [{ dx: 13, dy: 26 }] },
+  lilacChairLeft: { pose: 'chairL', label: 'Sit at the desk', spots: [{ dx: 3, dy: 26 }] },
+  sageChairRight: { pose: 'chairR', label: 'Sit at the long table', spots: [{ dx: 13, dy: 26 }] },
+  sageChairLeft: { pose: 'chairL', label: 'Sit at the long table', spots: [{ dx: 3, dy: 26 }] },
+  sageChairDown: { pose: 'front', label: 'Sit at the long table', spots: [{ dx: 8, dy: 22 }], from: { dx: 8, dy: -2 } },
+  // Café booths: the high-backed bench faces you (its seat front is drawn over the sitters' legs); the one facing
+  // it is seen from behind, its back drawn over the sitters.
+  boothBench: { pose: 'front', label: 'Slide into the booth', cover: 17, spots: [{ dx: 10, dy: 20 }, { dx: 26, dy: 20 }], from: { dx: 46, dy: 18 } },
+  boothBenchBack: { pose: 'desk', label: 'Slide into the booth', cover: 5, spots: [{ dx: 10, dy: 10 }, { dx: 26, dy: 10 }], from: { dx: 18, dy: 24 } },
+  // A study carrel: a desk between frosted partitions, your back to the room.
+  carrel: { pose: 'desk', label: 'Sit in the study nook', spots: [{ dx: 16, dy: 44 }] },
+  // A desk you sit at with your back to the room (its chair is drawn over you).
+  studyDesk: { pose: 'desk', label: 'Sit at the desk', spots: [{ dx: 16, dy: 29 }] },
   // Two pillows: heads on the pillows, the duvet drawn over the rest.
   bed: { pose: 'lie', label: 'Lie down in bed', spots: [{ dx: 14, dy: 21 }, { dx: 34, dy: 21 }] },
 };

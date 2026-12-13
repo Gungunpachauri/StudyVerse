@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Modal } from './Modal';
+import { useStore } from 'zustand';
+import { houseSettings } from '../store/houseSettings';
+import { townsEnabled } from '../net/town';
 import { bus } from '../game/events';
 import { game, useGame } from '../store/store';
 import { CATALOGUE, HOME_CATEGORIES, SHOP_ITEMS, type HomeCategory, type ShopItem } from '../logic/home';
 import { roomItemCanvas, roomItemSize } from '../game/art/generate';
 
-type Tab = HomeCategory | 'Our things';
+type Tab = HomeCategory | 'Our things' | 'House';
 
 /** A picture of a piece of furniture, as big as fits in its card. */
 function ItemPicture({ item }: { item: ShopItem }) {
@@ -43,12 +46,12 @@ export function ShopPanel({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Modal title="Furniture catalogue" onClose={onClose} wide>
+    <Modal title="Furniture catalogue" onClose={onClose} wide notebook>
       <p className="muted shop-intro">
         You have <b>{coins}</b> coins. New things go straight into our house: pick a spot and put them down. Whatever you place, your partner sees too.
       </p>
       <div className="tabs" role="tablist">
-        {[...HOME_CATEGORIES, 'Our things' as const].map((t) => (
+        {[...HOME_CATEGORIES, 'Our things' as const, ...(townsEnabled ? (['House'] as const) : [])].map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} className="tab" onClick={() => setTab(t)}>
             {t === 'Our things' && stored.length ? `${t} (${stored.length})` : t}
           </button>
@@ -56,7 +59,9 @@ export function ShopPanel({ onClose }: { onClose: () => void }) {
       </div>
       {msg && <p className="shop-msg">{msg}</p>}
 
-      {tab === 'Our things' ? (
+      {tab === 'House' ? (
+        <HouseSettingsTab />
+      ) : tab === 'Our things' ? (
         <>
           <div className="small-actions">
             <button onClick={() => (onClose(), bus.emit('arrange'))}>Move furniture</button>
@@ -94,5 +99,28 @@ export function ShopPanel({ onClose }: { onClose: () => void }) {
         </div>
       )}
     </Modal>
+  );
+}
+
+/** House settings: whether knocks reach me, and whether they wait until my session ends. */
+function HouseSettingsTab() {
+  const s = useStore(houseSettings);
+  return (
+    <div className="house-settings">
+      <p className="label">Who can come in</p>
+      <div className="row">
+        <button className="chip" aria-pressed={s.door === 'knock'} onClick={() => houseSettings.setState({ door: 'knock' })}>
+          Anyone who knocks (I let them in)
+        </button>
+        <button className="chip" aria-pressed={s.door === 'nobody'} onClick={() => houseSettings.setState({ door: 'nobody' })}>
+          Nobody for now
+        </button>
+      </div>
+      <label className="check">
+        <input type="checkbox" checked={s.holdKnocks} onChange={(e) => houseSettings.setState({ holdKnocks: e.target.checked })} />
+        Hold knocks while I study (they show when the session ends)
+      </label>
+      <p className="small muted">Your household still lets people in as before; these settings only change what reaches you on this device.</p>
+    </div>
   );
 }

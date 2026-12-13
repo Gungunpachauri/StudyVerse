@@ -7,7 +7,7 @@ import { WorldScene, type Interactable } from './WorldScene';
 import type { SeatPose } from '../../logic/people';
 import type { SkyPhase } from '../sky';
 import { HOUSE_ROOM, roomItemSize } from '../art/generate';
-import { canPlace, CATALOGUE, footprint, snap, type HomeItem, type PlaceArea, type Rect } from '../../logic/home';
+import { canPlace, CATALOGUE, SHOW_HOME, footprint, snap, type HomeItem, type PlaceArea, type Rect } from '../../logic/home';
 import { placeFurniture, RUG, ON_WALL as WALL, seatCover, type Piece } from '../world/furniture';
 import { OUTDOORS } from './outdoors';
 import { myHousehold, town, townsEnabled } from '../../net/town';
@@ -35,12 +35,20 @@ const FURNITURE: Piece[] = [
   { item: 'nightstandSmall', x: 128, y: 52, block: [128, 64, 14, 8] },
   { item: 'bedLamp', x: 129, y: 38, depth: 73 },
   { item: 'painting', x: 84, y: 12, depth: WALL },
-  { item: 'rugBlue', x: 44, y: 124, depth: RUG },
-  { item: 'plant', x: 18, y: 176, block: [18, 198, 15, 8] },
+  { item: 'rugBlue', x: 46, y: 106, depth: RUG },
+  { item: 'plant', x: 124, y: 118, block: [124, 140, 15, 8] },
+  // The study desk in the corner: a lamp and notebooks on it, and its chair (seen from behind) drawn over whoever sits.
+  { item: 'studyDesk', x: 22, y: 160, block: [22, 166, 32, 15] },
+  { item: 'lzLamp', x: 24, y: 152, depth: 181.5 },
+  { item: 'notebooks', x: 40, y: 165, depth: 181.6 },
+  { item: 'lzChairBack', x: 32, y: 169, depth: 190 },
+  { item: 'bookcase', x: 80, y: 168, block: [80, 192, 32, 10] },
   // Living room
-  { item: 'floorLamp', x: 176, y: 28, block: [176, 64, 16, 10] },
+  { item: 'bookcaseB', x: 154, y: 32, block: [154, 56, 32, 10] },
   { item: 'fireplace', x: 192, y: 26, block: [192, 64, 32, 10] },
-  { item: 'plantRound', x: 226, y: 43, block: [226, 64, 14, 10] },
+  { item: 'bookcaseC', x: 230, y: 32, block: [230, 56, 32, 10] },
+  { item: 'floorLamp', x: 150, y: 150, block: [150, 186, 16, 10] },
+  { item: 'plantRound', x: 252, y: 165, block: [252, 186, 14, 10] },
   { item: 'rugRed', x: 176, y: 90, depth: RUG },
   { item: 'sofaL', x: 147, y: 80, block: [147, 96, 31, 30] },
   { item: 'sofaR', x: 238, y: 80, block: [238, 96, 31, 30] },
@@ -64,6 +72,9 @@ const FURNITURE: Piece[] = [
 const pick = (lines: string[]) => () => bus.emit('toast', lines[Math.floor(Math.random() * lines.length)]);
 
 /** Our house: a bedroom, a living room with a fireplace, and a kitchen. A place to hang out between sessions. */
+/** `visit` while in the town's show home (not a real household). */
+const SHOW_VISIT = 'show-home';
+
 export class HouseScene extends WorldScene {
   private glass: Phaser.GameObjects.Image[] = [];
   /** The house's own interactions (and seats), and Pip; seats on bought furniture are added to these. */
@@ -97,8 +108,8 @@ export class HouseScene extends WorldScene {
     return this.phase === 'night' ? 0xc9b8d8 : 0xffeccc;
   }
 
-  create(data: { visit?: string } = {}) {
-    this.visit = townsEnabled ? (data.visit ?? null) : null;
+  create(data: { visit?: string; demo?: boolean } = {}) {
+    this.visit = townsEnabled ? (data.demo ? SHOW_VISIT : (data.visit ?? null)) : null;
     this.leaving = false;
     this.glass = [];
     this.add.image(0, 0, 'house-room').setOrigin(0).setDepth(-10);
@@ -161,7 +172,6 @@ export class HouseScene extends WorldScene {
       { x: 336, y: 178, r: 24, label: 'Look at the table', act: pick(['Two mugs and a plate of biscuits.', 'A good spot to plan the week together.']) },
       ...(this.visit ? [] : [{ x: 208, y: 120, r: 18, label: 'Browse the furniture catalogue', act: () => bus.emit('open-shop') }]),
       ...this.seatsFor(FURNITURE),
-      this.petIt,
     ];
     this.refreshInteractables();
 
@@ -197,7 +207,9 @@ export class HouseScene extends WorldScene {
     );
     const place = studyPlace();
     this.studyAnywhere(place.scene === 'House' ? place : undefined);
-    if (this.visit) {
+    if (this.visit === SHOW_VISIT) {
+      bus.emit('toast', "The town's show home: a house as it comes, with a few things from the catalogue. Walk out the door when you're done.");
+    } else if (this.visit) {
       const hh = this.visit;
       watchVisitHome(hh);
       this.onCleanup(live.subscribe((st, prev) => st.visitHome !== prev.visitHome && this.renderHome()));
@@ -211,11 +223,14 @@ export class HouseScene extends WorldScene {
 
   /** Towns: inside a house is a place of its own, shared only with the household and its visitors. */
   protected placeName(): string {
+    // The show home is nobody's: count me as out in the park while I look round.
+    if (this.visit === SHOW_VISIT) return 'park';
     return `house-${this.visit ?? myHousehold()?.id ?? 'none'}`;
   }
 
   /** The furniture standing in this house: mine (my save), or the house I'm visiting. */
   private homeItems(): HomeItem[] {
+    if (this.visit === SHOW_VISIT) return SHOW_HOME;
     return this.visit ? (live.getState().visitHome?.items ?? []) : gameStore.getState().home;
   }
 
@@ -280,7 +295,7 @@ export class HouseScene extends WorldScene {
     const hold = this.holding;
     const piece = hold && gameStore.getState().home.find((h) => h.id === hold.id);
     const valid = hold ? this.fits() : undefined;
-    hold?.ghost.setTint(valid ? 0xffffff : 0xff7777).setAlpha(valid ? 0.9 : 0.7);
+    hold?.ghost.setTint(valid ? 0xb8f0b0 : 0xff7777).setAlpha(valid ? 0.9 : 0.7);
     bus.emit('decor-state', { mode: this.decor, name: piece ? CATALOGUE[piece.item].name : undefined, valid });
   }
 
@@ -385,7 +400,8 @@ export class HouseScene extends WorldScene {
   }
 
   protected wholeRoom(): boolean {
-    return this.frozen;
+    // The house is shown whole, like the other rooms, so nothing on its walls or at its edges is cut off.
+    return true;
   }
 
   /** Fixed interactions plus seats on every placed piece we bought. */
@@ -417,7 +433,10 @@ export class HouseScene extends WorldScene {
     this.cameras.main.fadeOut(220, 42, 26, 16);
     // Out of a town house: back on the street in front of its door.
     const hh = this.visit ?? myHousehold()?.id;
-    const plot = hh ? Number(town.getState().households[hh]?.plot) || undefined : undefined;
+    const plots = town.getState().plots;
+    // The show home stands on the last free plot.
+    const show = [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1].find((n) => !plots[String(n)]);
+    const plot = hh === SHOW_VISIT ? show : hh ? Number(town.getState().households[hh]?.plot) || undefined : undefined;
     this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start(to, { from: 'house', plot }));
   }
 
@@ -455,6 +474,6 @@ export class HouseScene extends WorldScene {
       this.sparkle(202 + Math.random() * 12, 62, Math.random() < 0.5 ? 0xffb347 : 0xffe08a, 10);
     }
 
-    if (!this.leaving && Math.floor((this.player.y - 1) / TILE) >= DOOR.y) this.leave(OUTDOORS);
+    if (!this.leaving && Math.floor((this.player.y - 1) / TILE) >= DOOR.y && Math.abs(this.player.x - (DOOR.x * TILE + 8)) < 10) this.leave(OUTDOORS);
   }
 }

@@ -5,7 +5,7 @@ import { pen, SL, type Pen } from './draw';
  * pieces are cut out of it by ROOM_ITEMS like any pack's.
  */
 export function drawOwnFurniture(): Pen {
-  const p = pen(256, 240);
+  const p = pen(256, 280);
   const { R, C } = p;
   const o = SL.outline;
   // A wooden counter front: planks over a dark base, a light top edge.
@@ -413,6 +413,118 @@ export function drawOwnFurniture(): Pen {
     R(22, 4, 1, 6, ink); R(22, 4, 5, 1, ink); R(22, 7, 4, 1, ink); R(22, 9, 5, 1, ink);
     // A cup.
     R(29, 6, 6, 4, ink); R(35, 7, 1, 2, ink); R(30, 4, 1, 1, ink); R(32, 3, 1, 1, ink);
+  });
+
+  // ---- carrel (0,240) 32x36: a study nook against the wall, a desk between two frosted partitions, a lamp.
+  p.at(0, 240, () => {
+    const glass = '#d6ecef';
+    R(0, 0, 32, 4, o); // the top rail
+    R(1, 1, 30, 2, SL.woodLight);
+    R(0, 0, 3, 36, o); // the partitions, seen end-on
+    R(29, 0, 3, 36, o);
+    R(1, 4, 1, 22, glass);
+    R(30, 4, 1, 22, glass);
+    R(3, 3, 26, 18, '#e9f1ea'); // the back panel
+    R(3, 3, 26, 1, '#ffffff');
+    R(5, 8, 10, 6, '#f3e5c2'); // a pinned timetable and a note
+    R(6, 9, 8, 1, '#90a4c8');
+    R(6, 11, 6, 1, '#90a4c8');
+    R(18, 9, 6, 6, '#eae178');
+    R(3, 21, 26, 11, o); // the desk
+    R(3, 21, 26, 7, '#e4cc9e');
+    R(3, 21, 26, 1, '#f3e2bd');
+    R(3, 28, 26, 3, '#c9ab7c');
+    R(22, 13, 1, 9, o); // the lamp
+    R(20, 12, 6, 3, o);
+    R(21, 13, 4, 1, SL.gold);
+    R(6, 22, 9, 5, o); // an open book
+    R(7, 23, 3, 3, '#ffffff');
+    R(11, 23, 3, 3, '#f6f2e6');
+  });
+  // ---- boothBench (32,240) 36x24: a café booth's high-backed red bench, facing you.
+  p.at(32, 240, () => {
+    const red = '#c45c5c';
+    const redL = '#d97a72';
+    R(0, 0, 36, 24, o);
+    R(1, 1, 34, 3, SL.woodMid); // the wooden frame top
+    R(1, 4, 34, 9, red); // the back cushion, two buttoned panels
+    R(1, 4, 34, 1, redL);
+    R(17, 4, 2, 9, '#a84a4e');
+    R(9, 8, 1, 1, '#8e3a40');
+    R(27, 8, 1, 1, '#8e3a40');
+    R(1, 13, 34, 4, redL); // the seat
+    R(1, 17, 34, 1, o);
+    R(1, 18, 34, 5, SL.woodMid); // the seat front
+    R(1, 18, 34, 1, SL.woodLight);
+  });
+  // ---- boothBenchBack (68,240) 36x16: the bench facing it, seen from behind (seat, then its back towards you).
+  p.at(68, 240, () => {
+    const red = '#c45c5c';
+    R(0, 0, 36, 16, o);
+    R(1, 1, 34, 4, '#d97a72'); // the seat
+    R(1, 5, 34, 1, o);
+    R(1, 6, 34, 6, red); // the back cushion
+    R(17, 6, 2, 6, '#a84a4e');
+    R(1, 12, 34, 3, SL.woodMid); // the wooden back
+    R(1, 12, 34, 1, SL.woodLight);
+  });
+  // ---- boothTable (104,240) 36x20: the booth's wooden table, with two mugs.
+  p.at(104, 240, () => {
+    R(2, 0, 32, 14, o);
+    R(3, 1, 30, 10, SL.woodLight);
+    R(3, 1, 30, 1, '#f0d4a6');
+    R(3, 11, 30, 2, SL.woodMid);
+    R(16, 14, 4, 6, o);
+    R(17, 14, 2, 5, SL.woodMid);
+    for (const x of [7, 24]) {
+      R(x, 3, 5, 5, o);
+      R(x + 1, 4, 3, 3, '#ffffff');
+      R(x + 1, 4, 3, 1, '#8a5a36');
+    }
+  });
+  // ---- studyBoard (140,240) 80x28: the Study Hub's big planning board, chalk columns for the week's group sessions.
+  p.at(140, 240, () => {
+    R(0, 0, 80, 28, o);
+    R(1, 1, 78, 26, SL.woodMid);
+    R(3, 3, 74, 20, '#3f5a48');
+    R(3, 3, 74, 1, '#4f6e58');
+    const chalk = '#e8efe0';
+    R(6, 6, 18, 1, chalk);
+    for (let c = 0; c < 4; c++) {
+      R(6 + c * 18, 10, 1, 11, '#6f8a76');
+      R(8 + c * 18, 11, 10 - (c % 2) * 3, 1, chalk);
+      R(8 + c * 18, 14, 7 + (c % 3), 1, chalk);
+      if (c % 2 === 0) R(8 + c * 18, 17, 9, 1, '#eae178');
+    }
+    R(60, 5, 3, 3, '#d97f8a');
+    R(66, 6, 8, 1, chalk);
+    R(2, 23, 76, 3, SL.woodLight); // the chalk tray
+    R(10, 23, 4, 1, '#ffffff');
+    R(18, 23, 3, 1, '#eae178');
+  });
+  // ---- waterCooler (220,240) 12x30: a water cooler with a blue bottle.
+  p.at(220, 240, () => {
+    R(2, 0, 8, 11, o);
+    R(3, 1, 6, 9, '#9fd0e6');
+    R(4, 2, 1, 6, '#d6eef7');
+    R(0, 11, 12, 19, o);
+    R(1, 12, 10, 17, '#eef0f5');
+    R(1, 12, 10, 1, '#ffffff');
+    R(3, 15, 2, 2, '#5f9fb3');
+    R(7, 15, 2, 2, '#d9544f');
+    R(2, 19, 8, 1, '#c9ccd6');
+    R(1, 26, 10, 3, '#c9ccd6');
+  });
+  // ---- nookStool (232,240) 16x12: a round stool with a sage cushion, for the study nooks.
+  p.at(232, 240, () => {
+    R(1, 0, 14, 7, o);
+    R(2, 1, 12, 5, '#9fc49a');
+    R(3, 1, 10, 1, '#c6e0bf');
+    R(2, 5, 12, 1, '#6f9a5f');
+    R(3, 7, 2, 5, o);
+    R(11, 7, 2, 5, o);
+    R(4, 7, 8, 2, o);
+    R(5, 7, 6, 1, SL.woodMid);
   });
   return p;
 }

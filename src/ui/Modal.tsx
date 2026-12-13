@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 
-export function Modal({ title, onClose, children, wide }: { title: string; onClose?: () => void; children: ReactNode; wide?: boolean }) {
+/** A dialog. `notebook` draws it as the leather study notebook (journal, bag, wardrobe). */
+export function Modal({ title, onClose, children, wide, notebook }: { title: string; onClose?: () => void; children: ReactNode; wide?: boolean; notebook?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -15,7 +16,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
 
   return (
     <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div className={`card${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
+      <div className={`card${wide ? ' wide' : ''}${notebook ? ' notebook' : ''}`} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
         <div className="card-head">
           <h2>{title}</h2>
           {onClose && (

@@ -1,20 +1,38 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { GARDEN_AREA, peerInGarden } from '../game/world/gardenMap';
+import { TOWN_DESKS } from '../game/world/townLibrary';
 import { useStore } from 'zustand';
 import { Modal } from './Modal';
 import { TILE } from '../config';
-import { whereAmI } from '../game/events';
+import { bus, townPicture, whereAmI } from '../game/events';
+import { groupNow, isCampfire, live } from '../net/townLive';
 import { peers } from '../net/peers';
+import { onIslet } from '../game/scenes/townShore';
 import { myHousehold, town, type TownState } from '../net/town';
 import { COTTAGE_STYLES } from '../game/art/generate';
 import {
   buildTown,
   CAFE,
   CAFE_DOOR,
+  HUB,
+  HUB_DOOR,
+  HUB_SEATS,
+  GARDEN_GATE,
+  CAMPFIRE_DOOR,
+  ISLET,
+  DOCK_X,
+  MIST_ARCH_Y,
+  MIST_X,
+  WALK,
+  WALK_PATH_Y,
+  LOWER_Y,
+  TERRACE,
+  GARDEN_SEAT_COUNT,
+  CAFE_SEATS,
   cottageStyle,
   FARM,
   FOUNTAIN,
   inTownPond,
-  MEADOW,
   PARK,
   PIER_X,
   STALLS,
@@ -22,7 +40,7 @@ import {
   TOWN_H,
   TOWN_LIBRARY,
   TOWN_LIBRARY_DOOR,
-  TOWN_PICNIC,
+  PICNICS,
   TOWN_PLOTS,
   TOWN_W,
 } from '../game/world/townMap';
@@ -72,16 +90,10 @@ function drawTown(ctx: CanvasRenderingContext2D, t: TownState) {
       }
   for (let y = map.pier.y0; y <= map.pier.y1; y++) {
     ctx.fillStyle = COLOR.plank;
-    ctx.fillRect(PIER_X * S + 1, y * S, S - 2, S);
+    if (y < map.pier.deck) ctx.fillRect(PIER_X * S + 1, y * S, S - 2, S);
+    else ctx.fillRect((PIER_X - 4) * S, y * S, 9 * S, S);
   }
 
-  const rect = (r: Rect, fill: string, line = COLOR.outline) => {
-    ctx.fillStyle = fill;
-    ctx.fillRect(r.x * S, r.y * S, r.w * S, r.h * S);
-    ctx.strokeStyle = line;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(r.x * S + 1, r.y * S + 1, r.w * S - 2, r.h * S - 2);
-  };
   const dot = (x: number, y: number, r: number, fill: string, line?: string) => {
     ctx.fillStyle = fill;
     ctx.beginPath();
@@ -141,6 +153,8 @@ function drawTown(ctx: CanvasRenderingContext2D, t: TownState) {
   door(TOWN_LIBRARY_DOOR.x, TOWN_LIBRARY_DOOR.y);
   house(CAFE, '#d97f8a', '#f2d4c4');
   door(CAFE_DOOR.x, CAFE_DOOR.y);
+  house(HUB, '#7a9e6a', '#d6e3c3');
+  door(HUB_DOOR.x, HUB_DOOR.y);
   dot(FOUNTAIN.x + 0.5, FOUNTAIN.y + 0.5, S * 0.9, '#a9d6e5', COLOR.outline);
   for (const st of STALLS) {
     for (let i = 0; i < 4; i++) {
@@ -152,13 +166,13 @@ function drawTown(ctx: CanvasRenderingContext2D, t: TownState) {
     ctx.fillStyle = '#b07a4a';
     ctx.fillRect(b.x * S + 2, b.y * S + 2, 2 * S - 4, S - 4);
   }
-  // The farm and the picnic.
-  ctx.strokeStyle = '#8a5a3c';
-  ctx.lineWidth = 2;
-  ctx.strokeRect((FARM.x - 1) * S + 3, (FARM.y - 1) * S + 3, (FARM.w + 2) * S - 6, (FARM.h + 2) * S - 6);
-  rect({ x: FARM.x, y: FARM.y, w: 2, h: 2 }, '#c97a5a');
+  // Starwatch Hill (where the pen was) and the picnic.
+  ctx.fillStyle = 'rgba(255,255,230,0.22)';
+  ctx.beginPath();
+  ctx.ellipse((FARM.x + FARM.w / 2) * S, (FARM.y + 2) * S, 5.5 * S, 2.9 * S, 0, 0, Math.PI * 2);
+  ctx.fill();
   ctx.fillStyle = '#e5a3a8';
-  ctx.fillRect(TOWN_PICNIC.x * S, TOWN_PICNIC.y * S, 2 * S, 2 * S);
+  for (const pc of PICNICS) ctx.fillRect(pc.x * S, pc.y * S, (pc.seats === 2 ? 2 : pc.seats === 4 ? 3 : 4) * S, (pc.seats === 2 ? 1.4 : 2) * S);
 
   // Labels.
   ctx.textAlign = 'center';
@@ -177,77 +191,209 @@ function drawTown(ctx: CanvasRenderingContext2D, t: TownState) {
     const name = hhId ? t.households[hhId]?.name ?? '' : `Plot ${p.n} (free)`;
     label(String(p.n) === mine ? `${name} (you)` : name, p.house.x + p.house.w / 2, p.house.y - 0.2, 11);
   }
-  label('Library', TOWN_LIBRARY.x + TOWN_LIBRARY.w / 2, TOWN_LIBRARY.y + 3);
-  label('Café', CAFE.x + CAFE.w / 2, CAFE.y + 2.5);
+  label('Inkwell Library', TOWN_LIBRARY.x + TOWN_LIBRARY.w / 2, TOWN_LIBRARY.y + 3);
+  label('Honeypot Café', CAFE.x + CAFE.w / 2, CAFE.y + 2.5);
+  label('Brightdesk Hall', HUB.x + HUB.w / 2, HUB.y + 2.5, 11);
   label('Square', FOUNTAIN.x + 1, FOUNTAIN.y + 3.4, 11);
   label('Park', PARK.x + PARK.w / 2, PARK.y + PARK.h - 1);
-  label('Farm', FARM.x + FARM.w / 2 + 1, FARM.y + FARM.h + 2.2, 11);
-  label('Meadow', MEADOW.x + MEADOW.w / 2, MEADOW.y + MEADOW.h - 1, 11);
-  label('Pier', PIER_X + 3, map.pier.y1 + 0.6, 11);
+  label('Starwatch Hill', FARM.x + FARM.w / 2, FARM.y + 0.4, 11);
+  label('Tidewatch Deck', PIER_X + 6, map.pier.y1 + 0.6, 11);
 }
 
-/** Where someone is on the town map, in map pixels: inside a building puts them at its door. */
-function spot(scene: string, x: number, y: number, homeDoor: { x: number; y: number } | null) {
-  if (scene === 'library') return { x: (TOWN_LIBRARY_DOOR.x + 0.5) * S, y: (TOWN_LIBRARY_DOOR.y + 0.5) * S, inside: 'in the library' };
-  if (scene === 'cafe') return { x: (CAFE_DOOR.x + 0.5) * S, y: (CAFE_DOOR.y + 0.5) * S, inside: 'in the café' };
-  if (scene === 'house') return homeDoor ? { x: (homeDoor.x + 0.5) * S, y: (homeDoor.y + 0.5) * S, inside: 'at home' } : null;
-  return { x: (x / TILE) * S, y: (y / TILE) * S - 2, inside: '' };
+/** Small labels for the corners that are not places with a card: the allotments, campfire, dock and terrace (tiles). */
+const CORNER_LABELS: [string, number, number][] = [
+  ['Dock', DOCK_X + 1, LOWER_Y + 2.6],
+  ['Blossom Walk', WALK.x + WALK.w / 2, WALK_PATH_Y + 0.6],
+  ['Mistwood', MIST_X + 1, MIST_ARCH_Y - 1.5],
+  ['Terrace', TERRACE.x + TERRACE.w / 2, TERRACE.y + 1],
+];
+
+/** The places the map lists, with the building each marker sits on. */
+const PLACES = [
+  { id: 'library', n: 1, name: 'Inkwell Library', door: TOWN_LIBRARY_DOOR, rect: TOWN_LIBRARY, seats: TOWN_DESKS.length },
+  { id: 'hub', n: 2, name: 'Brightdesk Hall (study hub)', door: HUB_DOOR, rect: HUB, seats: HUB_SEATS },
+  { id: 'cafe', n: 3, name: "Bea's Honeypot Café", door: CAFE_DOOR, rect: CAFE, seats: CAFE_SEATS },
+  { id: 'garden', n: 4, name: 'Study Garden', door: GARDEN_GATE, rect: { x: GARDEN_AREA.x + 2, y: GARDEN_AREA.y + 2, w: 16, h: 9 }, seats: GARDEN_SEAT_COUNT },
+] as const;
+type PlaceId = (typeof PLACES)[number]['id'] | 'house';
+interface Card {
+  id: PlaceId;
+  name: string;
+  line: string;
+  /** How full it is (0 to 1), or -1 for no bar. */
+  fill: number;
+  status: string;
+  door: { x: number; y: number };
 }
 
+const hourText = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+
+/**
+ * The town map (design board 02): a picture of the town on the left with a numbered marker on each public place, your
+ * "You" tag and a dashed line to the place you pick; the places on the right with who is there and how full they are.
+ * Pick one and walk there.
+ */
 export function TownMapPanel({ onClose }: { onClose: () => void }) {
-  const ref = useRef<HTMLCanvasElement>(null);
   const t = useStore(town);
+  const list = useStore(peers, (s) => s.list);
+  const groups = useStore(live, (s) => s.groups);
   const townName = t.info?.name ?? 'Town';
-  const base = useMemo(() => {
+  const [pick, setPick] = useState<PlaceId>('library');
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => tick((n) => n + 1), 500);
+    return () => clearInterval(timer);
+  }, []);
+  // The picture: the town scene's photo of itself, or (before it has one) the drawn plan.
+  const fallback = useMemo(() => {
+    if (townPicture.url) return null;
     const c = document.createElement('canvas');
     c.width = TOWN_W * S;
     c.height = TOWN_H * S;
     drawTown(c.getContext('2d')!, t);
-    return c;
+    return c.toDataURL();
   }, [t]);
+  const picture = townPicture.url ?? fallback ?? '';
 
-  useEffect(() => {
-    const draw = () => {
-      const ctx = ref.current?.getContext('2d');
-      if (!ctx) return;
-      ctx.drawImage(base, 0, 0);
-      const marker = (p: { x: number; y: number }, fill: string, text: string) => {
-        ctx.fillStyle = fill;
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 6, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.font = 'bold 12px "Pixelify Sans", ui-monospace, monospace';
-        ctx.textAlign = 'center';
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = COLOR.outline;
-        ctx.strokeText(text, p.x, p.y - 11);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(text, p.x, p.y - 11);
-      };
-      for (const peer of peers.getState().list) {
-        if (!peer.pose) continue;
-        const p = spot(peer.pose.scene, peer.pose.x, peer.pose.y, null);
-        if (p) marker(p, '#ff7aa2', peer.name.split(' ')[0]);
-      }
-      const plot = myHousehold()?.plot;
-      const home = plot ? (TOWN_PLOTS.find((p) => String(p.n) === plot)?.door ?? null) : null;
-      const me = spot(whereAmI.scene, whereAmI.x, whereAmI.y, home);
-      if (me) marker(me, '#ffd36e', me.inside ? `You (${me.inside})` : 'You');
-    };
-    draw();
-    const timer = setInterval(draw, 300);
-    return () => clearInterval(timer);
-  }, [base]);
+  const W = TOWN_W * TILE;
+  const H = TOWN_H * TILE;
+  const now = Date.now();
+  const mine = myHousehold(t);
+  const homePlot = mine?.plot ? TOWN_PLOTS.find((p) => String(p.n) === mine.plot) : undefined;
+  // The garden is part of the town: who is in it is who stands inside its ground.
+  const at = (scene: string) => list.filter((p) => (scene === 'garden' ? peerInGarden(p.pose) : p.pose?.scene === scene));
+  const studying = (ps: typeof list) => ps.filter((p) => (p.pose?.focus ?? 0) > now).length;
+
+  // Where I am on the map: my feet outside, or the door of the building I'm in.
+  const doorPx = (d: { x: number; y: number }) => ({ x: d.x * TILE + 8, y: (d.y + 1) * TILE + 4 });
+  const inside = PLACES.find((pl) => pl.id === whereAmI.scene);
+  const me = whereAmI.scene === 'island' ? { x: whereAmI.x, y: whereAmI.y } : inside ? doorPx(inside.door) : homePlot ? doorPx(homePlot.door) : null;
+
+  const cards: Card[] = PLACES.map((pl) => {
+    const here = at(pl.id);
+    const st = studying(here);
+    const next = pl.id === 'hub' ? groups.filter((g) => !isCampfire(g) && g.at > now - 60 * 60000).sort((a, b) => a.at - b.at)[0] : undefined;
+    const line =
+      pl.id === 'library'
+        ? `${st ? `${st} studying` : here.length ? `${here.length} here` : 'Quiet now'} · ${Math.max(0, pl.seats - here.length)} seats free`
+        : pl.id === 'hub'
+          ? `${next ? (groupNow(next) ? `Group session on now` : `Group session at ${hourText(next.at)}`) : st ? `${st} studying` : here.length ? `${here.length} here` : 'Nobody yet'} · ${Math.max(0, pl.seats - here.length)} seats free`
+          : pl.id === 'garden'
+            ? `${st ? `${st} studying` : here.length ? `${here.length} here` : 'Quiet now'} · ${here.length >= pl.seats ? 'seats full: the grass is free' : `${pl.seats - here.length} seats free`} · outdoors`
+            : `${here.length ? `${here.length} chatting` : 'Nobody yet'} · Bea is in`;
+    return { id: pl.id as PlaceId, name: pl.name, line, fill: here.length / pl.seats, status: st ? 'focus' : here.length ? 'free' : 'quiet', door: pl.door };
+  });
+  if (homePlot && mine) {
+    const home = list.filter((p) => mine.members.includes(p.uid) && p.pose?.scene === 'house');
+    const who = home[0];
+    const how = who ? ((who.pose?.focus ?? 0) > now ? 'studying' : (who.pose?.brk ?? 0) > now ? 'on a break' : 'home') : '';
+    cards.push({
+      id: 'house',
+      name: 'Your house',
+      line: who ? `${who.name.split(' ')[0]}${home.length > 1 ? ` and ${home.length - 1} more` : ''} ${how === 'home' ? 'is home' : `is home, ${how}`}` : 'Nobody home just now',
+      fill: -1,
+      status: 'home',
+      door: homePlot.door,
+    });
+  }
+  const chosen = cards.find((c) => c.id === pick) ?? cards[0];
+  const isletTaken = list.some((p) => p.pose?.scene === 'island' && onIslet(p.pose.x, p.pose.y));
+  const nextFire = groups.filter((g) => isCampfire(g) && g.at + g.min * 60000 > now).sort((a, b) => a.at - b.at)[0];
+  const target = doorPx(chosen.door);
+  const libStudying = studying(at('library'));
+  const walk = () => {
+    onClose();
+    bus.emit('walk-to', chosen.door);
+  };
 
   return (
-    <Modal title={`${townName} map`} onClose={onClose} wide>
-      <canvas ref={ref} className="island-map" width={TOWN_W * S} height={TOWN_H * S} aria-label="Map of the whole town" />
-      <p className="muted map-key">
-        <span className="map-dot you" /> You <span className="map-dot partner" /> Neighbours you can see · Every house is drawn in its own colours. Press M to open or close the map.
-      </p>
+    <Modal title={`Town map · ${townName}`} onClose={onClose} wide>
+      <div className="tmap">
+        <div className="tmap-pic" style={{ aspectRatio: `${W} / ${H}` }}>
+          {picture && <img src={picture} alt={`Map of ${townName}`} />}
+          <svg viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
+            {me && <line x1={me.x} y1={me.y - 8} x2={target.x} y2={target.y} className="tmap-route" />}
+            {PLACES.map((pl) => {
+              const x = (pl.rect.x + pl.rect.w / 2) * TILE;
+              const y = (pl.rect.y + pl.rect.h / 2) * TILE;
+              return (
+                <g key={pl.id} className={`tmap-num${pick === pl.id ? ' on' : ''}`} onClick={() => setPick(pl.id)}>
+                  <rect x={x - 22} y={y - 22} width={44} height={44} />
+                  <text x={x} y={y + 10}>
+                    {pl.n}
+                  </text>
+                </g>
+              );
+            })}
+            {libStudying > 0 && (
+              <g className="tmap-badge">
+                <rect x={(TOWN_LIBRARY.x + TOWN_LIBRARY.w / 2) * TILE - 80} y={TOWN_LIBRARY.y * TILE - 14} width={160} height={34} />
+                <text x={(TOWN_LIBRARY.x + TOWN_LIBRARY.w / 2) * TILE} y={TOWN_LIBRARY.y * TILE + 11}>
+                  {libStudying} studying
+                </text>
+              </g>
+            )}
+            {[...CORNER_LABELS, [nextFire ? `Campfire · ${groupNow(nextFire) ? 'on now' : hourText(nextFire.at)}` : 'Campfire', CAMPFIRE_DOOR.x + 0.5, CAMPFIRE_DOOR.y + 2.4] as [string, number, number], [isletTaken ? 'Islet · taken' : 'Islet', ISLET.cx, ISLET.cy + ISLET.ry + 0.9] as [string, number, number]].map(([name, x, y]) => (
+              <g key={name} className="tmap-spot">
+                <rect x={x * TILE - name.length * 7 - 8} y={y * TILE - 15} width={name.length * 14 + 16} height={26} rx={4} />
+                <text x={x * TILE} y={y * TILE + 4}>
+                  {name}
+                </text>
+              </g>
+            ))}
+            {homePlot && (
+              <g className="tmap-tag">
+                <rect x={(homePlot.house.x + 1) * TILE - 8} y={homePlot.house.y * TILE - 16} width={96} height={34} />
+                <text x={(homePlot.house.x + 1) * TILE + 40} y={homePlot.house.y * TILE + 10}>
+                  ⌂ Home
+                </text>
+              </g>
+            )}
+            {list
+              .filter((p) => p.pose?.scene === 'island')
+              .map((p) => (
+                <g key={p.uid} className="tmap-peer">
+                  <circle cx={p.pose!.x} cy={p.pose!.y - 8} r={10} />
+                  <text x={p.pose!.x} y={p.pose!.y - 24}>
+                    {p.name.split(' ')[0]}
+                  </text>
+                </g>
+              ))}
+            {me && (
+              <g className="tmap-tag you">
+                <rect x={me.x - 36} y={me.y - 62} width={72} height={34} />
+                <text x={me.x} y={me.y - 36}>
+                  You
+                </text>
+                <circle cx={me.x} cy={me.y - 8} r={10} />
+              </g>
+            )}
+          </svg>
+        </div>
+        <div className="tmap-side">
+          <p className="tmap-head">Places</p>
+          {cards.map((c) => (
+            <button key={c.id} className={`tmap-card${c.id === chosen.id ? ' on' : ''}`} aria-pressed={c.id === chosen.id} onClick={() => setPick(c.id)}>
+              <span className={`tmap-dot st-${c.status}`} />
+              <b>{c.name}</b>
+              <small>{c.line}</small>
+              {c.fill >= 0 && (
+                <span className="bar">
+                  <i style={{ width: `${Math.min(100, Math.max(4, c.fill * 100))}%` }} />
+                </span>
+              )}
+            </button>
+          ))}
+          <div className="tmap-actions">
+            <button className="primary" onClick={walk} disabled={whereAmI.scene === chosen.id || (chosen.id === 'house' && whereAmI.scene === 'house')}>
+              Walk there
+            </button>
+            <button onClick={onClose}>
+              Close <span className="key">M</span>
+            </button>
+          </div>
+        </div>
+      </div>
     </Modal>
   );
 }

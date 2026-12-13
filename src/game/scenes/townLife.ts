@@ -3,7 +3,7 @@ import { TILE } from '../../config';
 import { randomLook, type Dir } from '../../logic/people';
 import { ensurePerson, PERSON_SCALE, personAnim } from '../art/people';
 import type { Rect } from '../world/islandMap';
-import { EAST_X, FARM, inTownPond, LOWER_Y, MIDDLE_Y, TOWN_H, TOWN_POND, TOWN_W, UPPER_Y, WEST_X, type TownData } from '../world/townMap';
+import { EAST_X, inTownPond, LOWER_Y, MIDDLE_Y, TOWN_H, TOWN_POND, TOWN_W, UPPER_Y, WEST_X, type TownData } from '../world/townMap';
 
 // What moves in the town besides the players: townsfolk strolling the streets, hens and a cow on the farm, ducks and
 // fish in the pond, butterflies over the flowers, birds and cloud shadows passing over. Purely for looks: nothing
@@ -69,45 +69,11 @@ export class TownLife {
     private scene: Phaser.Scene,
     private map: TownData,
   ) {
-    this.farm();
     this.pondLife();
     this.butterflies();
     this.cloudShadows();
     this.townsfolk(5);
     scene.events.once('shutdown', () => (this.gone = true));
-  }
-
-  // ---------- the farm ----------
-
-  private farm() {
-    const s = this.scene;
-    const r = FARM;
-    s.add.image(r.x * TILE + 2, (r.y + 2) * TILE, 'coop').setOrigin(0, 1).setDepth((r.y + 2) * TILE);
-    // The pen's fence: posts all round, the coop in the top-left corner.
-    const fence = (x: number, y: number, frame: number) => s.add.image(x * TILE, y * TILE, 'fences', frame).setOrigin(0).setDepth(y * TILE + 12);
-    const x0 = r.x - 1;
-    const x1 = r.x + r.w;
-    const y0 = r.y - 1;
-    const y1 = r.y + r.h;
-    for (let x = x0; x <= x1; x++) {
-      fence(x, y0, x === x0 ? 1 : x === x1 ? 3 : 14);
-      fence(x, y1, x === x0 ? 9 : x === x1 ? 11 : 14);
-    }
-    for (let y = y0 + 1; y < y1; y++) {
-      fence(x0, y, 4);
-      fence(x1, y, 4);
-    }
-    const yard: Rect = { x: r.x + 3, y: r.y, w: r.w - 3, h: r.h };
-    for (let i = 0; i < 3; i++) this.critter('hen', yard, 'chicken', 14);
-    this.critter('cow', { x: r.x + 3, y: r.y + 1, w: r.w - 3, h: r.h - 1 }, 'cow', 8);
-  }
-
-  private critter(kind: 'hen' | 'cow', area: Rect, key: string, speed: number) {
-    const x = (area.x + rand(0.3, area.w - 0.3)) * TILE;
-    const y = (area.y + rand(0.5, area.h)) * TILE;
-    const sprite = this.scene.add.sprite(x, y, key, 0).setOrigin(0.5, 1).setDepth(y);
-    sprite.play(`${kind}-idle`);
-    this.critters.push({ sprite, area, speed, kind, tx: x, ty: y, wait: rand(0, 3) });
   }
 
   // ---------- the pond ----------

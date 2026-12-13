@@ -1,4 +1,5 @@
 import { createStore } from 'zustand/vanilla';
+import { afterBuying, menuItem } from '../logic/cafe';
 import { persist } from 'zustand/middleware';
 import { useStore } from 'zustand';
 import { TIME_SCALE } from '../config';
@@ -6,7 +7,7 @@ import { activeMinutes, dayKey } from '../logic/time';
 import { computeReward, levelFromXp, REWARD } from '../logic/rewards';
 import { isLook, type Look } from '../logic/people';
 import { canBuy, CATALOGUE, cleanHome, type HomeItem, type ShopItem } from '../logic/home';
-import type { ActiveSession, FlowerKind, ModeId, Plot, PowerId, SaveData, SessionOutcome, SessionRecord, SkyMode, Subject } from './types';
+import type { ActiveSession, FlowerKind, ModeId, Mood, Plot, PowerId, SaveData, SessionOutcome, SessionRecord, SkyMode, Subject } from './types';
 
 export const MIST_MAX_STEPS = 3;
 export const SUBJECT_COLORS = ['#5aa0ff', '#f2c94c', '#ff8a5c', '#d27bff', '#6cc06b', '#ff8fb1', '#4fd1c5', '#c9a27a'];
@@ -58,6 +59,15 @@ export interface Actions {
   discardSession(): void;
   setNote(sessionId: string, note: string): void;
   clearOutcome(): void;
+  /** Buy from the café menu: a drink or cake waits on my desk for the next session. */
+  buyMenu(id: string, forMe?: boolean): 'ok' | 'no-coins';
+  /** Take coins out of my purse (for the town jar). */
+  spendCoins(n: number): boolean;
+  /** Where the running session is happening (and which seat). */
+  tagActive(t: { place?: string; seat?: string; with?: string[] }): void;
+  /** Someone is focusing with me now: this session earns the together bonus. */
+  markTogether(): void;
+  setMood(sessionId: string, mood: Mood | undefined): void;
 
   /** Plants a seed in an empty plot: uses a rare seed first, then a common one, otherwise buys one. */
   plant(plot: number): 'planted' | 'rare' | 'bought' | 'no-coins' | 'occupied';
@@ -167,7 +177,7 @@ export const gameStore = createStore<GameState>()(
         const now = Date.now();
         const active = Math.min(a.plannedMin, activeMinutes(a, now, TIME_SCALE));
         const today = dayKey(now);
-        const reward = computeReward({ activeMin: completed ? a.plannedMin : active, completed, minutesToday: minutesOn(s.sessions, today) });
+        const reward = computeReward({ activeMin: completed ? a.plannedMin : active, completed, minutesToday: minutesOn(s.sessions, today), together: !!a.together });
 
         const record: SessionRecord = {
           id: a.id,
@@ -183,6 +193,10 @@ export const gameStore = createStore<GameState>()(
           xp: reward.xp,
           coins: reward.coins,
           note: '',
+          ...(a.place ? { place: a.place } : {}),
+          ...(a.seat ? { seat: a.seat } : {}),
+          ...(a.together ? { together: true } : {}),
+          ...(a.with?.length ? { with: a.with.slice(0, 8) } : {}),
         };
 
         const powered = completed && reward.minutes >= REWARD.minRewardMin;
@@ -199,6 +213,7 @@ export const gameStore = createStore<GameState>()(
           xp: reward.xp,
           coins: reward.coins,
           tapered: reward.tapered,
+          together: reward.together,
           levelUp: lv1 > lv0 ? lv1 : null,
           mistCleared,
           foundMossling,
@@ -214,11 +229,39 @@ export const gameStore = createStore<GameState>()(
           mossling: foundMossling ? 'found' : s.mossling,
           plots: gardenGrew ? s.plots.map((p) => (p.kind && p.stage < 3 ? { ...p, stage: (p.stage + 1) as Plot['stage'] } : p)) : s.plots,
           lastOutcome: outcome,
+          // The café drink was had during this session.
+          treat: null,
         });
         return outcome;
       },
       discardSession() {
         set({ active: null });
+      },
+      spendCoins(n) {
+        const s = get();
+        if (n <= 0 || s.coins < n) return false;
+        set({ coins: s.coins - n });
+        return true;
+      },
+      buyMenu(id, forMe = true) {
+        const s = get();
+        const item = menuItem(id);
+        if (!item) return 'no-coins';
+        const left = afterBuying(s.coins, item);
+        if (left === null) return 'no-coins';
+        set({ coins: left, ...(item.kind === 'home' || !forMe ? {} : { treat: item.id }) });
+        return 'ok';
+      },
+      tagActive(t) {
+        const a = get().active;
+        if (a) set({ active: { ...a, ...t } });
+      },
+      markTogether() {
+        const a = get().active;
+        if (a && !a.together) set({ active: { ...a, together: true } });
+      },
+      setMood(sessionId, mood) {
+        set((s) => ({ sessions: s.sessions.map((x) => (x.id === sessionId ? { ...x, mood } : x)) }));
       },
       setNote(sessionId, note) {
         set((s) => ({ sessions: s.sessions.map((x) => (x.id === sessionId ? { ...x, note: note.slice(0, 280) } : x)) }));
@@ -306,13 +349,14 @@ export const gameStore = createStore<GameState>()(
         plots: s.plots,
         settings: s.settings,
         lastOutcome: s.lastOutcome,
+        treat: s.treat ?? null,
         look: s.look,
         home: s.home,
       }),
       // Saves from before characters existed have no look; a broken one falls back to the default.
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<SaveData>;
-        return { ...current, ...p, look: isLook(p.look) ? p.look : null, home: cleanHome(p.home) };
+        return { ...current, ...p, look: isLook(p.look) ? p.look : null, home: cleanHome(p.home), treat: p.treat && menuItem(p.treat) ? p.treat : null };
       },
     },
   ),

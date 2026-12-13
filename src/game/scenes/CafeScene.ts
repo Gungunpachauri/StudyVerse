@@ -8,18 +8,19 @@ import type { SkyPhase } from '../sky';
 import { CAFE_ROOM } from '../art/generate';
 import { placeFurniture, ON_WALL, RUG, type Piece } from '../world/furniture';
 import { OUTDOORS } from './outdoors';
+import { nameBoard } from '../world/signs';
+import { ensurePerson, personAnim, PERSON_SCALE } from '../art/people';
 
 const { cols, rows, windows } = CAFE_ROOM;
 const W = cols * TILE;
 const H = rows * TILE;
 const DOOR = { x: CAFE_ROOM.door, y: rows - 1 };
 
-/** A dining table with a chair on each side and one behind it (the house kitchen's arrangement). */
-const diningSet = (tx: number, ty: number): Piece[] => [
-  { item: 'chairDown', x: tx + 16, y: ty - 14 },
-  { item: 'table', x: tx, y: ty, block: [tx, ty + 10, 48, 20] },
-  { item: 'chairRight', x: tx - 16, y: ty + 4, block: [tx - 15, ty + 24, 14, 10] },
-  { item: 'chairLeft', x: tx + 48, y: ty + 4, block: [tx + 49, ty + 24, 14, 10] },
+/** A booth against the west wall: a high-backed bench, its table, and the bench facing it. Four seats. */
+const booth = (x: number, y: number): Piece[] => [
+  { item: 'boothBench', x, y, block: [x, y + 2, 36, 14] },
+  { item: 'boothTable', x, y: y + 18, block: [x + 2, y + 24, 32, 10] },
+  { item: 'boothBenchBack', x, y: y + 34, block: [x, y + 42, 36, 8] },
 ];
 type Bistro = 'bistroTable' | 'bistroTableStudy';
 /** A round marble bistro table (with cake, or a laptop to study) and a stool either side. */
@@ -28,54 +29,45 @@ const bistroStools = (tx: number, ty: number, item: Bistro = 'bistroTable'): Pie
   { item: 'stoolR', x: tx - 18, y: ty + 12 },
   { item: 'stoolL', x: tx + 28, y: ty + 12 },
 ];
-/** A bistro table between two side chairs. */
+/** A bistro table between two rose side chairs. */
 const bistroChairs = (tx: number, ty: number, item: Bistro = 'bistroTable'): Piece[] => [
   { item, x: tx, y: ty, block: [tx + 3, ty + 12, 20, 14] },
   // Chair feet on the same floor line as the table's foot, so the seats come level with the table top.
-  { item: 'chairRight', x: tx - 16, y: ty - 5, block: [tx - 15, ty + 15, 14, 10] },
-  { item: 'chairLeft', x: tx + 26, y: ty - 5, block: [tx + 27, ty + 15, 14, 10] },
+  { item: 'roseChairRight', x: tx - 16, y: ty - 5, block: [tx - 15, ty + 15, 14, 10] },
+  { item: 'roseChairLeft', x: tx + 26, y: ty - 5, block: [tx + 27, ty + 15, 14, 10] },
 ];
 
+/** Where the booths and the counter are. */
+const BOOTHS = { x: 18, y: 52 };
+const COUNTER = { x: 96, y: 30 };
+
 const FURNITURE: Piece[] = [
-  // The back wall: a sofa under the left window, the counter in the middle with the sign and shelf above it,
+  // The back wall: the menu board on the left, the counter in the middle with the sign and shelf above it,
   // the pastry case and coffee sacks on the right.
   { item: 'flowerBox', x: 22, y: 25, depth: ON_WALL },
   { item: 'flowerBox', x: 246, y: 25, depth: ON_WALL },
-  { item: 'sofa', x: 16, y: 34, block: [16, 52, 48, 14] },
-  // Its coffee table in front, with a laptop and a mug: you reach the sofa between the two.
-  { item: 'coffeeTable', x: 24, y: 72, block: [25, 80, 30, 6] },
-  { item: 'laptop', x: 28, y: 70, depth: 89 },
   { item: 'menuBoard', x: 50, y: 6, depth: ON_WALL },
-  { item: 'cafeCounter', x: 96, y: 30, block: [96, 56, 112, 18] },
+  { item: 'cafeCounter', x: COUNTER.x, y: COUNTER.y, block: [96, 56, 112, 18] },
   { item: 'cafeSign', x: 104, y: 4, depth: ON_WALL },
   { item: 'cafeShelf', x: 148, y: 8, depth: ON_WALL },
   { item: 'bunting', x: 196, y: 0, depth: ON_WALL },
   { item: 'pastryCase', x: 208, y: 40, block: [208, 58, 40, 12] },
   { item: 'coffeeSacks', x: 258, y: 50, block: [258, 62, 26, 8] },
   { item: 'hangingPlant', x: 274, y: 2, depth: ON_WALL },
-  // The middle: the pack's dining table set for studying (a laptop and notebooks) on the left, a study bistro table
-  // between side chairs on the right.
-  // (Low enough to leave a gap behind it, so you can walk round to the back chair.)
-  ...diningSet(40, 94),
-  { item: 'laptop', x: 56, y: 96, depth: 127 },
-  { item: 'notebooks', x: 74, y: 100, depth: 127 },
-  ...bistroChairs(228, 86, 'bistroTableStudy'),
-  { item: 'rugOval', x: 121, y: 96, depth: RUG },
-  // The front: a bistro table with stools, and a lounge corner of two sofas facing each other across a coffee table.
-  ...bistroStools(46, 132),
-  { item: 'sofaL', x: 190, y: 116, block: [190, 132, 31, 30] },
+  // Two red booths down the west wall.
+  ...booth(BOOTHS.x, BOOTHS.y),
+  ...booth(BOOTHS.x, BOOTHS.y + 58),
+  // The middle: bistro tables between rose chairs (one set up for studying), and one with stools by the door.
+  ...bistroChairs(90, 92),
+  ...bistroChairs(160, 92, 'bistroTableStudy'),
+  ...bistroChairs(238, 86, 'bistroTableStudy'),
+  ...bistroStools(90, 134),
+  // The lounge: two rose sofas facing each other across a coffee table.
+  { item: 'roseSofaL', x: 190, y: 116, block: [190, 132, 31, 30] },
   { item: 'coffeeTable', x: 223, y: 136, block: [224, 144, 30, 6] },
-  { item: 'sofaR', x: 256, y: 116, block: [256, 132, 31, 30] },
+  { item: 'roseSofaR', x: 256, y: 116, block: [256, 132, 31, 30] },
   { item: 'doormat', x: 140, y: 158, depth: RUG },
-  { item: 'plantTall', x: 16, y: 144, block: [17, 166, 14, 9] },
-];
-
-const DRINKS = [
-  'A hot chocolate with marshmallows. Perfect after a long session.',
-  'A cup of chai, warm and spicy. You feel ready for the next chapter.',
-  'An iced lemonade. Fresh!',
-  'A mug of mint tea and a ginger biscuit on the side.',
-  'A strawberry milkshake, with a little umbrella in it.',
+  { item: 'plantTall', x: 16, y: 150, block: [17, 172, 14, 9] },
 ];
 
 /**
@@ -86,7 +78,6 @@ export class CafeScene extends WorldScene {
   private glass: Phaser.GameObjects.Image[] = [];
   private leaving = false;
   private petIt!: Interactable;
-  private drink = 0;
 
   constructor() {
     super('Cafe');
@@ -109,6 +100,9 @@ export class CafeScene extends WorldScene {
     const solids = this.physics.add.staticGroup();
     const block = (x: number, y: number, w: number, h: number) => solids.add(this.add.zone(x + w / 2, y + h / 2, w, h));
     placeFurniture(this, FURNITURE, block);
+    // Name plates: under the menu board, and on the counter's front where you order.
+    nameBoard(this, 74, 47, "Today's Pours", { style: 'chalk', size: 5, depth: ON_WALL + 1 });
+    nameBoard(this, COUNTER.x + 56, COUNTER.y + 38, 'Order at the Kettle', { style: 'rose', size: 5, depth: COUNTER.y + 45 });
     block(0, 0, W, CAFE_ROOM.wallRows * TILE); // back wall
     block(0, 0, TILE, H); // left wall
     block(W - TILE, 0, TILE, H); // right wall
@@ -123,11 +117,16 @@ export class CafeScene extends WorldScene {
     this.addLight(261, 16, 50, 0.4);
     this.addLight(160, 40, 60, 0.35);
 
+    // Bea the barista behind the counter (the same kind of character as everyone else).
+    const bea = this.add.sprite(160, 54, '__DEFAULT').setOrigin(0.5, 1).setScale(PERSON_SCALE).setDepth(54);
+    ensurePerson(this.game, { base: 'amelia', hair: 'ginger', top: 'pink' })
+      .then((key) => bea.active && bea.setTexture(key, 0).play(personAnim(key, 'idle', 'down')))
+      .catch(() => {});
+
     this.petIt = { x: 0, y: 0, r: 16, label: 'Pet Pip', act: () => this.petPip(), when: () => !this.pipAway };
     this.interactables = [
-      { x: 156, y: 82, r: 24, label: 'Order a drink at the counter', act: () => this.order() },
+      { x: 156, y: 84, r: 24, label: 'Order at the Kettle (talk to Bea)', act: () => this.order() },
       ...this.seatsFor(FURNITURE),
-      this.petIt,
     ];
 
     // Starting a focus session: study here, at your seat (or the nearest free one). Back mid-session (after a
@@ -147,7 +146,7 @@ export class CafeScene extends WorldScene {
   }
 
   private order() {
-    bus.emit('toast', DRINKS[this.drink++ % DRINKS.length]);
+    bus.emit('open-cafe-menu');
     this.hearts(this.player.x, this.player.y - 26, 0xffd36e, 3);
     for (let i = 0; i < 4; i++) this.sparkle(112 + Math.random() * 20, 32, 0xf0ece6, 14);
   }
@@ -172,6 +171,6 @@ export class CafeScene extends WorldScene {
   protected tick() {
     this.petIt.x = this.pip.x;
     this.petIt.y = this.pip.y;
-    if (!this.sitting && !this.leaving && Math.floor((this.player.y - 1) / TILE) >= DOOR.y) this.leave(OUTDOORS);
+    if (!this.sitting && !this.leaving && Math.floor((this.player.y - 1) / TILE) >= DOOR.y && Math.abs(this.player.x - (DOOR.x * TILE + 8)) < 10) this.leave(OUTDOORS);
   }
 }

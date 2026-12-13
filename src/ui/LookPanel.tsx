@@ -49,7 +49,7 @@ export function LookPanel({ onClose }: { onClose: () => void }) {
   const base = BASES[look.base];
 
   return (
-    <Modal title="Your character" onClose={onClose} wide>
+    <Modal title="Your character" onClose={onClose} wide notebook>
       <div className="look-layout">
         <div className="look-stage">
           <PersonPreview look={look} />

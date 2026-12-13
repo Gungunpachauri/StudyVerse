@@ -5,23 +5,29 @@ import { levelFromXp, levelProgress } from '../logic/rewards';
 import { game, MODES, SUBJECT_COLORS, subjectById, useGame } from '../store/store';
 import type { Subject } from '../store/types';
 import { Modal } from './Modal';
+import { townsEnabled } from '../net/town';
+import { nightPages } from './Campfire';
+import { LANTERN_COLOURS } from '../game/art/corners';
 
-type Tab = 'overview' | 'subjects' | 'history' | 'settings';
+type Tab = 'overview' | 'subjects' | 'history' | 'flowers' | 'nights' | 'settings';
+const TAB_NAMES: Record<Tab, string> = { overview: 'Overview', subjects: 'Subjects', history: 'History', flowers: 'Pressed flowers', nights: 'Lanterns', settings: 'Settings' };
 
 export function Journal({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<Tab>('overview');
   return (
-    <Modal title="Study journal" onClose={onClose} wide>
+    <Modal title="Study journal" onClose={onClose} wide notebook>
       <div className="tabs" role="tablist">
-        {(['overview', 'subjects', 'history', 'settings'] as Tab[]).map((t) => (
+        {(['overview', 'subjects', 'history', 'flowers', ...(townsEnabled ? ['nights'] : []), 'settings'] as Tab[]).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} className="tab" onClick={() => setTab(t)}>
-            {t[0].toUpperCase() + t.slice(1)}
+            {TAB_NAMES[t]}
           </button>
         ))}
       </div>
       {tab === 'overview' && <Overview />}
       {tab === 'subjects' && <Subjects />}
       {tab === 'history' && <History />}
+      {tab === 'flowers' && <PressedFlowers />}
+      {tab === 'nights' && <Nights />}
       {tab === 'settings' && <Settings />}
     </Modal>
   );
@@ -283,6 +289,7 @@ function History() {
                 {mode ? `, ${mode.label}` : ''}
                 {s.completed ? '' : ', ended early'}
               </span>
+              {s.place === 'campfire' && <span className="small campfire-line">Campfire{s.with?.length ? ` with ${listNames(s.with)}` : ''}</span>}
               {s.note && <span className="note">“{s.note}”</span>}
             </div>
             <span className="history-min">{s.minutes} min</span>
@@ -290,6 +297,53 @@ function History() {
         );
       })}
     </ul>
+  );
+}
+
+/** A pressed lily (the garden pond's), drawn in pixels. */
+function Lily() {
+  return (
+    <svg className="pressed-lily" viewBox="0 0 14 10" width="28" height="20" aria-hidden="true" shapeRendering="crispEdges">
+      <rect x="1" y="4" width="12" height="6" fill="#67835c" />
+      <rect x="2" y="5" width="10" height="4" fill="#8db15d" />
+      <rect x="3" y="2" width="8" height="4" fill="#754c60" />
+      <rect x="5" y="0" width="4" height="3" fill="#754c60" />
+      <rect x="4" y="3" width="6" height="2" fill="#f0c2c8" />
+      <rect x="6" y="1" width="2" height="2" fill="#f0c2c8" />
+      <rect x="6" y="3" width="2" height="1" fill="#eae178" />
+    </svg>
+  );
+}
+
+/** Pressed flowers (board 10): one lily for each finished session in the Study Garden, kept for good. */
+function PressedFlowers() {
+  const sessions = useGame((s) => s.sessions);
+  const subjects = useGame((s) => s.subjects);
+  const lilies = sessions.filter((s) => s.place === 'garden' && s.completed && s.minutes > 0);
+  if (!lilies.length)
+    return <p className="muted">Finish a session in the Study Garden and a lily opens on its pond. At the end of the day it is pressed here and kept for good.</p>;
+  const days = new Map<string, typeof lilies>();
+  for (const l of lilies) days.set(dayKey(l.endedAt), [...(days.get(dayKey(l.endedAt)) ?? []), l]);
+  return (
+    <div className="pressed">
+      <p className="muted small">
+        {lilies.length} lil{lilies.length === 1 ? 'y' : 'ies'} pressed, {formatMinutes(lilies.reduce((t, l) => t + l.minutes, 0))} in the garden.
+      </p>
+      {[...days.entries()].map(([day, list]) => (
+        <div key={day} className="pressed-day">
+          <b>{new Date(list[0].endedAt).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</b>
+          <ul>
+            {list.map((l) => (
+              <li key={l.id}>
+                <Lily />
+                <span>{subjectById(subjects, l.subjectId)?.name ?? 'Focus'}</span>
+                <small>{l.minutes} min</small>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -343,5 +397,36 @@ function Settings() {
         </div>
       )}
     </div>
+  );
+}
+
+/** "Theo", "Theo and Ines", "Theo, Ines and Sam". */
+function listNames(n: string[]) {
+  return n.length < 2 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
+}
+
+/** Pages of Campfire Nights: who was there and what everyone's lantern said. */
+function Nights() {
+  const pages = nightPages();
+  if (!pages.length) return <p className="muted">Send a lantern at the end of a Campfire Night and the night is kept here.</p>;
+  return (
+    <ul className="nights">
+      {pages.map((p) => (
+        <li key={p.id} className="night-page">
+          <b>{p.title}</b>
+          <span className="muted small">
+            {new Date(p.at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}
+            {p.names.length ? ` · with ${listNames(p.names)}` : ''}
+          </span>
+          <ul>
+            {p.lines.map((l, i) => (
+              <li key={i}>
+                <span style={{ color: LANTERN_COLOURS[l.color] }}>■</span> “{l.text}” <small className="muted">· {l.name}</small>
+              </li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ul>
   );
 }

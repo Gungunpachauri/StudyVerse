@@ -1,21 +1,31 @@
 import Phaser from 'phaser';
 import { TILE } from '../../config';
-import { bus } from '../events';
+import { bus, pendingWalk, townPicture } from '../events';
 import { studyPlace } from '../studyPlace';
 import { gameStore } from '../../store/store';
-import { buildingHeight, CAFE_ART, COTTAGE_ART, COTTAGE_STYLES, FENCE, LIBRARY_ART, TI, type BuildingSpec } from '../art/generate';
+import { buildingHeight, CAFE_ART, HUB_ART, COTTAGE_ART, COTTAGE_STYLES, FENCE, LIBRARY_ART, TI, type BuildingSpec } from '../art/generate';
 import { seatAnim } from '../art/people';
 import { WorldScene, type Interactable } from './WorldScene';
 import { TownLife } from './townLife';
+import { buildCorners, type CornerApi } from './townCorners';
+import { buildHill, HILL_PX } from './townHill';
+import { buildTownGarden } from './townGarden';
+import { nameBoard, type SignStyle } from '../world/signs';
+import { buildShore, inCircle, onIslet, quietRound } from './townShore';
 import type { SkyPhase } from '../sky';
 import { myHousehold, town, type TownState } from '../../net/town';
-import { peers, someoneSittingAt } from '../../net/peers';
-import { canEnter, firstName, householdStudiedToday, knock, live, townGoal } from '../../net/townLive';
+import { peers, someoneSittingAt, type Peer } from '../../net/peers';
+import { campfireState, canEnter, firstName, householdStudiedToday, knock, live, townGoal } from '../../net/townLive';
 import type { Rect } from '../world/islandMap';
 import {
   buildTown,
   CAFE,
   CAFE_DOOR,
+  GARDEN_GATE,
+  CAMPFIRE_PX,
+  PIER_DECK,
+  HUB,
+  HUB_DOOR,
   cottageStyle,
   FOUNTAIN,
   inTownPond,
@@ -28,7 +38,7 @@ import {
   TOWN_LAMPS,
   TOWN_LIBRARY,
   TOWN_LIBRARY_DOOR,
-  TOWN_PICNIC,
+  PICNICS,
   TOWN_PLOTS,
   TOWN_SPAWN,
   TOWN_W,
@@ -44,6 +54,9 @@ const styleOf = (p: TownPlot) => cottageStyle(p.n, COTTAGE_STYLES.length);
 type Block = (x: number, y: number, w: number, h: number) => Phaser.GameObjects.Zone;
 
 /** What stands on one plot right now; rebuilt when the plot changes hands. */
+/** The household id the show home's plot uses (never a real id: those are push keys). */
+const SHOW = 'show-home';
+
 interface PlotView {
   /** The household living here (null: a free plot). */
   household: string | null;
@@ -64,6 +77,7 @@ export class TownScene extends WorldScene {
   private solids!: Phaser.Physics.Arcade.StaticGroup;
   private library!: Phaser.GameObjects.Image;
   private cafe!: Phaser.GameObjects.Image;
+  private hub!: Phaser.GameObjects.Image;
   private lamps: Phaser.GameObjects.Image[] = [];
   private benchBacks: Phaser.GameObjects.Image[] = [];
   private benchBlocks: Phaser.GameObjects.Zone[] = [];
@@ -79,12 +93,36 @@ export class TownScene extends WorldScene {
   private petIt!: Interactable;
   private fountainImg!: Phaser.GameObjects.Image;
   private life!: TownLife;
+  private corners: { its: Interactable[]; update: (dt: number) => void } | null = null;
+  private shore: { its: Interactable[]; update: (dt: number) => void } | null = null;
+  private hill: { its: Interactable[]; update: (dt: number) => void } | null = null;
+  private garden: ReturnType<typeof buildTownGarden> | null = null;
+  private cornerApi: CornerApi | null = null;
 
   constructor() {
     super('Town');
   }
 
-  create(data: { from?: 'library' | 'house' | 'cafe'; plot?: number }) {
+  /** Chat bubbles stay off round the fire during Campfire Night's round, and don't carry over the water to the Islet. */
+  protected hears(p: Peer): boolean {
+    const pose = p.pose;
+    if (!pose) return true;
+    const meOut = onIslet(this.player.x, this.player.y);
+    if (onIslet(pose.x, pose.y) !== meOut) return false;
+    return !(pose.sitting && inCircle(pose.x, pose.y) && quietRound(campfireState(live.getState().groups).g));
+  }
+
+  /** From the shore you can see the Islet is taken, but not who is out there. */
+  protected peerAnonymous(p: Peer): boolean {
+    return !!p.pose && onIslet(p.pose.x, p.pose.y) && !onIslet(this.player.x, this.player.y);
+  }
+
+  /** Open sea round the island: the camera looks out past the map's edge. */
+  protected cameraPad() {
+    return 10 * TILE;
+  }
+
+  create(data: { from?: 'library' | 'house' | 'cafe' | 'hub' | 'garden' | 'garden-west'; plot?: number }) {
     this.leaving = false;
     this.seat = null;
     this.lamps = [];
@@ -102,7 +140,35 @@ export class TownScene extends WorldScene {
     const ground = tilemap.createLayer(0, tiles, 0, 0)!;
     ground.setDepth(-10);
     ground.setCollision([TI.water]);
-    const water = this.add.tileSprite(0, 0, W, H, 'water', 0).setOrigin(0).setDepth(-11);
+    // A sandy rim round every shore, with a darker line where the water deepens (as the design boards draw it):
+    // painted under the ground, so it shows past the grass edges' rounded corners and out over the shallows.
+    if (!this.textures.exists('town-beach')) {
+      const c = document.createElement('canvas');
+      c.width = W;
+      c.height = H;
+      const g = c.getContext('2d')!;
+      const landAt = (x: number, y: number) => {
+        const t = map.ground[y]?.[x];
+        return t !== undefined && t !== TI.water && t !== TI.bridge;
+      };
+      const shore: [number, number][] = [];
+      for (let y = 0; y < TOWN_H; y++)
+        for (let x = 0; x < TOWN_W; x++)
+          if (landAt(x, y) && [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]].some(([dx, dy]) => !landAt(x + dx, y + dy))) shore.push([x, y]);
+      for (const [pad, col] of [[5, '#5f9fb3'], [4, '#ecd9a6']] as [number, string][]) {
+        g.fillStyle = col;
+        for (const [x, y] of shore) {
+          g.beginPath();
+          g.roundRect(x * TILE - pad, y * TILE - pad, TILE + pad * 2, TILE + pad * 2, pad + 1);
+          g.fill();
+        }
+      }
+      this.textures.addCanvas('town-beach', c);
+    }
+    this.add.image(0, 0, 'town-beach').setOrigin(0).setDepth(-10.5);
+    // The sea runs on past the map's edge, as far as the camera may look.
+    const SEA = this.cameraPad();
+    const water = this.add.tileSprite(-SEA, -SEA, W + 2 * SEA, H + 2 * SEA, 'water', 0).setOrigin(0).setDepth(-11);
     let waterFrame = 0;
     this.time.addEvent({ delay: 320, loop: true, callback: () => water.setFrame((waterFrame = (waterFrame + 1) % 4)) });
 
@@ -120,7 +186,7 @@ export class TownScene extends WorldScene {
         .setOrigin(0.5, 1)
         .setDepth(y * TILE + 14);
     for (const t of map.trees) {
-      stand(t.fruit ? 'tree-fruit' : 'tree', t.x, t.y);
+      stand(t.blossom ? 'tree-blossom' : t.fruit ? 'tree-fruit' : 'tree', t.x, t.y);
       block(t.x * TILE + 4, t.y * TILE + 9, 8, 6);
     }
     for (const b of map.bushes) {
@@ -141,17 +207,33 @@ export class TownScene extends WorldScene {
       block(pl.x * TILE + 1, pl.y * TILE + 6, 14, 10);
     }
     // The pier's planks over the water, and posts at its end.
-    for (let y = map.pier.y0; y <= map.pier.y1; y++) this.add.image(PIER_X * TILE, y * TILE, 'bridge', y === map.pier.y0 ? 0 : 1).setOrigin(0).setDepth(-8);
-    for (const dx of [-5, 5]) this.add.rectangle(PIER_X * TILE + 8 + dx, (map.pier.y1 + 1) * TILE - 2, 2, 5, 0x754c60).setDepth((map.pier.y1 + 1) * TILE);
+    for (let y = map.pier.y0; y < map.pier.deck; y++)
+      for (const x of [PIER_X - 1, PIER_X, PIER_X + 1]) this.add.image(x * TILE, y * TILE, 'bridge', y === map.pier.y0 ? 0 : 1).setOrigin(0).setDepth(-8);
+    // The deck at its end (its seats are in townCorners).
+    this.add.image((PIER_X - (PIER_DECK.w >> 1)) * TILE, map.pier.deck * TILE, 'pier-deck').setOrigin(0).setDepth(-8);
 
     // ---- The square: library, café, fountain, noticeboard ----
     this.library = this.building('library', TOWN_LIBRARY, block, TOWN_LIBRARY_DOOR.x);
     this.cafe = this.building('cafe', CAFE, block, CAFE_DOOR.x);
+    this.hub = this.building('hub', HUB, block, HUB_DOOR.x);
+    this.route = [];
+    this.cleanups.push(bus.on('walk-to', (d) => this.walkTo(d)));
+    // The map's picture: once everything has drawn, and again when a plot changes.
+    this.time.delayedCall(1200, () => this.snapTown());
+    if (pendingWalk.to) {
+      const to = pendingWalk.to;
+      pendingWalk.to = null;
+      this.time.delayedCall(350, () => this.walkTo(to));
+    }
+    // The round cobbled circle the fountain stands in (as on the design board), with flowers round the basin.
+    this.add.image((FOUNTAIN.x + 1) * TILE, (FOUNTAIN.y + 1) * TILE + 4, 'fountain-plaza').setDepth(-7);
+    for (const [fx, fy, fr] of [[-30, 14, 1], [28, 12, 4], [-24, -8, 5], [30, -6, 2]] as [number, number, number][])
+      this.add.image((FOUNTAIN.x + 1) * TILE + fx, (FOUNTAIN.y + 1) * TILE + fy, 'flower', fr).setDepth((FOUNTAIN.y + 1) * TILE + fy);
     this.fountainImg = this.add
       .image((FOUNTAIN.x + 1) * TILE, (FOUNTAIN.y + 2) * TILE, 'fountain-dry')
       .setOrigin(0.5, 1)
       .setDepth((FOUNTAIN.y + 2) * TILE - 4);
-    block(FOUNTAIN.x * TILE + 1, FOUNTAIN.y * TILE + 10, 30, 20);
+    block(FOUNTAIN.x * TILE - 6, FOUNTAIN.y * TILE + 10, 44, 20);
     this.time.addEvent({
       delay: 260,
       loop: true,
@@ -165,6 +247,49 @@ export class TownScene extends WorldScene {
 
     // ---- The park and the meadow ----
     this.buildPark(map, block);
+    // The allotments, the campfire and boat dock, and the café terrace.
+    this.corners = buildCorners((this.cornerApi = {
+      scene: this,
+      block,
+      sitOn: (x, y, pose, depth, sx, sy) => this.sitOn(x, y, pose, depth, sx, sy),
+      partnerAt: (x, y, dx, dy) => this.partnerAt(x, y, dx, dy),
+      addLight: (x, y, size, alpha) => this.addLight(x, y, size, alpha),
+      sparkle: (x, y, color, rise) => this.sparkle(x, y, color, rise),
+      seatsFor: (pieces) => this.seatsFor(pieces),
+      player: () => this.player,
+      sitting: () => this.sitting,
+      dock: map.dock,
+      pier: map.pier,
+      isLand: (x, y) => map.isLand(x, y),
+      size: { w: W, h: H, sea: this.cameraPad() },
+      onCleanup: (fn) => this.onCleanup(fn),
+      freeze: (on) => {
+        this.frozen = on;
+        (this.player.body as Phaser.Physics.Arcade.Body).enable = !on;
+      },
+    }));
+    this.shore = buildShore(this.cornerApi!);
+    this.hill = buildHill(this.cornerApi!);
+    this.garden = buildTownGarden({ ...this.cornerApi!, studying: () => this.studying && gameStore.getState().active?.pausedAt === null });
+    // The Study Garden's rose arch at the plaza end of the park, with its sign.
+    const gx = GARDEN_GATE.x * TILE + 8;
+    const gy = (GARDEN_GATE.y + 1) * TILE - 2;
+    this.add.image(gx, gy, 'garden-gate').setOrigin(0.5, 1).setDepth(gy);
+    block(gx - 20, gy - 8, 8, 8);
+    block(gx + 12, gy - 8, 8, 8);
+    block(gx - 20, gy - 26, 40, 10);
+    // Name boards: one on each public building's roof edge, over its door, and on the places you can't tell at a
+    // glance (the noticeboard, the garden, the campfire, the hill).
+    const eave = (r: { y: number; h: number }, door: { x: number }, wallH: number, name: string, style: SignStyle) =>
+      nameBoard(this, (door.x + 0.5) * TILE, (r.y + r.h) * TILE - wallH + 4, name, { style, size: 6, depth: (r.y + r.h) * TILE + 1 });
+    eave(TOWN_LIBRARY, TOWN_LIBRARY_DOOR, 50, 'Inkwell Library', 'wood');
+    eave(CAFE, CAFE_DOOR, 44, 'Honeypot Café', 'rose');
+    eave(HUB, HUB_DOOR, 44, 'Brightdesk Hall', 'mint');
+    const nbTop = (NOTICEBOARD.y + 1) * TILE + 2 - 26;
+    nameBoard(this, NOTICEBOARD.x * TILE + 8, nbTop + 4, 'Town Crier', { style: 'wood', size: 5, depth: (NOTICEBOARD.y + 1) * TILE + 1 });
+    nameBoard(this, gx, gy - 25, 'The Study Garden', { style: 'mint', size: 5, depth: gy + 1 });
+    nameBoard(this, CAMPFIRE_PX.x, CAMPFIRE_PX.y - 44, 'Ember Circle', { style: 'wood', size: 6, hang: true, depth: CAMPFIRE_PX.y - 36 });
+    nameBoard(this, HILL_PX.x + 50, HILL_PX.y - 50, 'Starwatch Hill', { style: 'night', size: 5, depth: HILL_PX.y - 12 });
     for (const l of TOWN_LAMPS) {
       this.lamps.push(stand('lamp', l.x, l.y, 0));
       block(l.x * TILE + 5, l.y * TILE + 11, 6, 5);
@@ -179,8 +304,10 @@ export class TownScene extends WorldScene {
     const spawn =
       data.from === 'library'
         ? { x: TOWN_LIBRARY_DOOR.x * TILE + 8, y: (TOWN_LIBRARY_DOOR.y + 1) * TILE + 14 }
-        : data.from === 'cafe'
-          ? { x: CAFE_DOOR.x * TILE + 8, y: (CAFE_DOOR.y + 1) * TILE + 14 }
+        : data.from === 'garden' || data.from === 'garden-west'
+          ? { x: GARDEN_GATE.x * TILE + 8, y: (GARDEN_GATE.y + 1) * TILE + 12 }
+        : data.from === 'cafe' || data.from === 'hub'
+          ? { x: (data.from === 'hub' ? HUB_DOOR : CAFE_DOOR).x * TILE + 8, y: ((data.from === 'hub' ? HUB_DOOR : CAFE_DOOR).y + 1) * TILE + 14 }
           : back
             ? { x: back.door.x * TILE + 8, y: (back.door.y + 1) * TILE + 14 }
             : mine
@@ -193,23 +320,24 @@ export class TownScene extends WorldScene {
 
     this.addLights();
     this.life = new TownLife(this, map);
-    const petIt: Interactable = (this.petIt = { x: 0, y: 0, r: 16, label: 'Pet Pip', act: () => this.petPip(), when: () => !this.pipAway });
+    this.petIt = { x: 0, y: 0, r: 16, label: 'Pet Pip', act: () => this.petPip(), when: () => !this.pipAway };
     this.baseIts = [
-      ...TOWN_BENCHES.map((b, i) => ({ x: b.x * TILE + 16, y: (b.y + 1) * TILE + 6, r: 20, label: 'Sit on the bench', seat: true, act: () => this.sitOnBench(i) })),
-      { x: TOWN_PICNIC.x * TILE + 18, y: TOWN_PICNIC.y * TILE + 30, r: 22, label: 'Sit on the picnic blanket', seat: true, act: () => this.picnic() },
-      { x: (FOUNTAIN.x + 1) * TILE, y: (FOUNTAIN.y + 2) * TILE + 6, r: 24, label: 'Look at the fountain', act: () => this.fountain() },
-      { x: NOTICEBOARD.x * TILE + 8, y: (NOTICEBOARD.y + 1) * TILE + 8, r: 20, label: 'Read the noticeboard', act: () => bus.emit('open-notices') },
-      {
-        x: PIER_X * TILE + 8,
-        y: (map.pier.y1 + 1) * TILE - 4,
-        r: 20,
-        label: 'Look out over the sea',
-        act: () => {
-          const lines = ['The waves are calm. A good place to rest your eyes between sessions.', 'Far off, a sail. Somewhere out there another town is studying too.', 'Pip watches the fish below the planks.'];
-          bus.emit('toast', lines[Math.floor(Math.random() * lines.length)]);
-        },
-      },
-      petIt,
+      ...TOWN_BENCHES.map((b, i) => ({ x: b.x * TILE + 16, y: b.sea ? b.y * TILE - 4 : (b.y + 1) * TILE + 6, r: 20, label: 'Sit on the bench', seat: true, act: () => this.sitOnBench(i) })),
+      ...PICNICS.map((pc) => ({
+        x: pc.x * TILE + (pc.seats === 2 ? 18 : pc.seats === 4 ? 26 : 34),
+        y: pc.y * TILE + (pc.seats === 2 ? 30 : 42),
+        r: 26,
+        label: `Sit on the picnic blanket (for ${pc.seats})`,
+        seat: true,
+        act: () => this.picnic(pc),
+      })),
+      { x: (FOUNTAIN.x + 1) * TILE, y: (FOUNTAIN.y + 2) * TILE + 6, r: 24, label: 'Look at the Wellspring', act: () => this.fountain() },
+      { x: NOTICEBOARD.x * TILE + 8, y: (NOTICEBOARD.y + 1) * TILE + 8, r: 20, label: 'Read the Town Crier', act: () => bus.emit('open-notices') },
+      ...(this.corners?.its ?? []),
+      ...(this.shore?.its ?? []),
+      ...(this.hill?.its ?? []),
+      ...(this.garden?.its ?? []),
+      { x: GARDEN_GATE.x * TILE + 8, y: (GARDEN_GATE.y + 1) * TILE + 6, r: 18, label: 'The Study Garden · seats and who is here', act: () => bus.emit('open-garden-sign') },
     ];
     this.interactables = [...this.baseIts, ...this.plotIts];
 
@@ -246,7 +374,7 @@ export class TownScene extends WorldScene {
     const place = studyPlace();
     const away = !!gameStore.getState().active && place.scene !== 'Town';
     this.studyAnywhere(place.scene === 'Town' ? place : undefined, !away);
-    if (away) this.time.delayedCall(10, () => this.goInside(place.scene === 'Cafe' ? 'Cafe' : place.scene === 'House' ? 'House' : 'Library'));
+    if (away) this.time.delayedCall(10, () => this.goInside(place.scene === 'Cafe' ? 'Cafe' : place.scene === 'Hub' ? 'Hub' : place.scene === 'House' ? 'House' : 'Library'));
     bus.emit('scene', 'island');
   }
 
@@ -297,7 +425,7 @@ export class TownScene extends WorldScene {
       );
       this.benchBlocks.push(block(x - 15, b.y * TILE + 4, 30, 10));
     });
-    this.add.image(TOWN_PICNIC.x * TILE, TOWN_PICNIC.y * TILE, 'picnic').setOrigin(0).setDepth(-4);
+    for (const pc of PICNICS) this.add.image(pc.x * TILE, pc.y * TILE, pc.seats === 2 ? 'picnic' : `picnic-${pc.seats}`).setOrigin(0).setDepth(-4);
   }
 
   // ---------------- plots ----------------
@@ -311,10 +439,12 @@ export class TownScene extends WorldScene {
   private refreshPlots() {
     const s = town.getState();
     const myHh = myHousehold(s)?.id ?? null;
+    // The last free plot holds the show home: anyone can walk in and see what a house looks like inside.
+    const showN = [...TOWN_PLOTS].reverse().find((p) => !s.plots[String(p.n)])?.n;
     TOWN_PLOTS.forEach((p, i) => {
-      const hhId = s.plots[String(p.n)] ?? null;
-      const hh = hhId ? s.households[hhId] : null;
-      const name = hh ? (hhId === myHh ? `${hh.name} (you)` : hh.name) : '';
+      const hhId = s.plots[String(p.n)] ?? (p.n === showN ? SHOW : null);
+      const hh = hhId && hhId !== SHOW ? s.households[hhId] : null;
+      const name = hhId === SHOW ? 'Show home' : hh ? (hhId === myHh ? `${hh.name} (you)` : hh.name) : '';
       const old = this.plotViews[i];
       if (old && old.household === hhId && old.name === name) return;
       old?.objects.forEach((o) => o.destroy());
@@ -324,6 +454,7 @@ export class TownScene extends WorldScene {
     });
     this.glows = this.glows.filter((g) => g.active);
     this.plotIts = TOWN_PLOTS.flatMap((p, i) => this.plotInteractables(p, this.plotViews[i], myHh));
+    if (this.baseIts.length) this.time.delayedCall(300, () => this.snapTown());
     if (this.baseIts.length) this.interactables = [...this.baseIts, ...this.plotIts];
     this.onSky(this.phase);
   }
@@ -389,9 +520,31 @@ export class TownScene extends WorldScene {
       if (Math.abs(d) <= 1) continue;
       fence(x, y1, x === x0 ? FENCE.bl : x === x1 ? FENCE.br : d === -2 ? FENCE.endR : d === 2 ? FENCE.endL : FENCE.h, 'h');
     }
-    objects.push(this.nameplate(p, `Plot ${p.n}: free`, true));
-    // A few sprouts on the empty ground.
-    for (const [dx, dy] of [[2, 2], [4, 3], [5, 1]]) objects.push(this.add.image((x0 + dx) * TILE, (y0 + dy) * TILE, 'flower', 5).setOrigin(0).setDepth(-5));
+    objects.push(this.nameplate(p, `Plot ${p.n} · free`, true));
+    // Ready, not empty: chalk corners where the cottage will stand, flowers in the corners, an empty mailbox, and a
+    // sign inside the gate saying who the plot is waiting for.
+    const chalk = this.add.graphics().setDepth(-5);
+    chalk.lineStyle(1, 0xfbf7ee, 0.8);
+    const [cl, ct, cr, cb] = [(x0 + 1) * TILE + 3, (y0 + 1) * TILE + 2, x1 * TILE - 3, y1 * TILE - 3];
+    for (const [cx, cy, sx, sy] of [[cl, ct, 1, 1], [cr, ct, -1, 1], [cl, cb, 1, -1], [cr, cb, -1, -1]]) {
+      chalk.lineBetween(cx, cy, cx + sx * 7, cy);
+      chalk.lineBetween(cx, cy, cx, cy + sy * 7);
+    }
+    objects.push(chalk);
+    for (const [dx, dy] of [[1, 1], [r.w - 2, 1], [1, y1 - y0 - 1], [r.w - 2, y1 - y0 - 1]])
+      objects.push(this.add.image((x0 + dx) * TILE, (y0 + dy) * TILE, 'flower', (p.n + dx + dy) % 5).setOrigin(0).setDepth(-5));
+    const mailbox = this.add
+      .image((p.door.x + 1) * TILE + 8, (p.door.y + 2) * TILE - 1, 'mailbox', 0)
+      .setOrigin(0.5, 1)
+      .setDepth((p.door.y + 2) * TILE - 2);
+    const sign = this.add
+      .image((p.door.x - 1) * TILE + 8, p.door.y * TILE + 4, 'sign')
+      .setOrigin(0.5, 1)
+      .setScale(0.8)
+      .setDepth(p.door.y * TILE + 4);
+    const mbBlock = this.add.zone((p.door.x + 1) * TILE + 8, (p.door.y + 1) * TILE + 12, 6, 5);
+    this.solids.add(mbBlock);
+    objects.push(mailbox, sign, mbBlock);
     return { household: null, name: '', objects, cottage: null, door: null, mailbox: null };
   }
 
@@ -412,16 +565,14 @@ export class TownScene extends WorldScene {
 
   private plotInteractables(p: TownPlot, view: PlotView, myHh: string | null): Interactable[] {
     const at = { x: p.door.x * TILE + 8, y: (p.door.y + 1) * TILE + 4, r: 16 };
+    if (view.household === SHOW) return [{ ...at, label: 'Peek inside the show home', act: () => this.goInside('House', { demo: true }) }];
     if (!view.household) {
       return [
         {
           ...at,
           r: 18,
-          label: 'Look at the free plot',
-          act: () => {
-            if (myHh && this.myPlot()) bus.emit('toast', `Plot ${p.n} is free. A new household can build their cottage here.`);
-            else bus.emit('open-town');
-          },
+          label: 'Read the sign',
+          act: () => bus.emit('open-free-plot', p.n),
         },
       ];
     }
@@ -493,8 +644,10 @@ export class TownScene extends WorldScene {
     this.dir = 'up';
     this.pip.setPosition(x + (side < 0 ? -24 : 24), b.y * TILE + 16).setFlipX(side >= 0);
     this.benchBacks[i].setVisible(true);
+    // On the shore walk you sit facing the sea.
+    if (b.sea) this.turnAround();
     if (!gameStore.getState().active)
-      bus.emit('toast', `You sit and watch ${i < 2 ? 'the pond' : 'the square'} for a while. Press Q to turn around, Study now to focus here, E or move to stand up.`);
+      bus.emit('toast', `You sit and watch ${b.sea ? 'the sea' : i < 2 ? 'the pond' : 'the square'} for a while. Press R to turn around, F to focus here, E or move to stand up.`);
   }
 
   // Outdoors you study at a bench or the blanket you're near; far from any, at the library.
@@ -518,28 +671,35 @@ export class TownScene extends WorldScene {
     this.benchBacks[this.seat].setVisible(!this.benchFront);
   }
 
+  protected leaveSeat() {
+    super.leaveSeat();
+    this.garden?.stood();
+  }
+
   protected standUp() {
-    if (this.seat === null) return super.standUp(); // the picnic blanket
+    if (this.seat === null) return super.standUp(); // the picnic blanket, the garden's seats
     this.benchFront = false;
     const b = TOWN_BENCHES[this.seat];
     this.benchBacks[this.seat].setVisible(false);
     this.seat = null;
     this.sitting = false;
     (this.player.body as Phaser.Physics.Arcade.Body).enable = true;
-    this.player.setPosition(this.player.x, (b.y + 1) * TILE + 12);
-    this.dir = 'down';
+    this.player.setPosition(this.player.x, b.sea ? b.y * TILE - 4 : (b.y + 1) * TILE + 12);
+    this.dir = b.sea ? 'up' : 'down';
     this.resetTrail();
   }
 
-  private picnic() {
-    if (!this.sitAtPicnic(TOWN_PICNIC.x * TILE, TOWN_PICNIC.y * TILE)) return;
+  private picnic(pc: (typeof PICNICS)[number]) {
+    const px = pc.x * TILE;
+    const py = pc.y * TILE;
+    if (!this.sitAtPicnic(px, py, pc.seats)) return;
     if (gameStore.getState().active) return;
-    this.hearts(TOWN_PICNIC.x * TILE + 18, TOWN_PICNIC.y * TILE + 4, 0xffd36e, 5);
-    const near = peers.getState().list.filter((p) => p.pose?.scene === 'island' && Math.hypot(p.pose.x - (TOWN_PICNIC.x * TILE + 18), p.pose.y - (TOWN_PICNIC.y * TILE + 10)) < 60);
-    bus.emit('toast', near.length ? `A picnic with ${near.map((p) => firstName(p.name)).join(' and ')}. The apples are extra sweet today.` : 'A picnic in the meadow. Press Study now to focus out here in the sun.');
+    this.hearts(this.player.x, py + 4, 0xffd36e, 5);
+    const near = peers.getState().list.filter((p) => p.pose?.scene === 'island' && Math.hypot(p.pose.x - this.player.x, p.pose.y - this.player.y) < 50);
+    bus.emit('toast', near.length ? `A picnic with ${near.map((p) => firstName(p.name)).join(' and ')}. The apples are extra sweet today.` : 'A picnic by the pond. Press Study now to focus out here in the sun.');
   }
 
-  private goInside(key: 'Library' | 'House' | 'Cafe', data: { visit?: string } = {}) {
+  private goInside(key: 'Library' | 'House' | 'Cafe' | 'Hub', data: { visit?: string; demo?: boolean } = {}) {
     if (this.leaving) return;
     this.leaving = true;
     this.cameras.main.fadeOut(220, 23, 56, 71);
@@ -556,6 +716,7 @@ export class TownScene extends WorldScene {
     };
     lights(TOWN_LIBRARY, LIBRARY_ART);
     lights(CAFE, CAFE_ART);
+    lights(HUB, HUB_ART);
     for (const l of TOWN_LAMPS) this.addLight(l.x * TILE + 8, l.y * TILE - 8, 60, 0.6);
     this.applySky();
   }
@@ -564,6 +725,7 @@ export class TownScene extends WorldScene {
     const lit = phase !== 'day';
     this.library?.setTexture(lit ? 'library-lit' : 'library');
     this.cafe?.setTexture(lit ? 'cafe-lit' : 'cafe');
+    this.hub?.setTexture(lit ? 'hub-lit' : 'hub');
     this.lamps.forEach((l) => l.setFrame(lit ? 1 : 0));
     const myHh = myHousehold()?.id;
     TOWN_PLOTS.forEach((p, i) => {
@@ -596,7 +758,7 @@ export class TownScene extends WorldScene {
 
   protected assistDoor(vx: number, vy: number, dt: number) {
     const row = Math.floor((this.player.y - 1) / TILE);
-    const doors = [TOWN_LIBRARY_DOOR, CAFE_DOOR, ...this.openPlots().map((o) => o.plot.door)];
+    const doors = [TOWN_LIBRARY_DOOR, CAFE_DOOR, HUB_DOOR, ...this.openPlots().map((o) => o.plot.door)];
     for (const door of doors) {
       const cx = door.x * TILE + 8;
       if (vy < 0 && Math.abs(vx) < 0.6 && row === door.y + 1 && Math.abs(this.player.x - cx) < 12) this.player.x += (cx - this.player.x) * Math.min(1, dt * 12);
@@ -607,23 +769,99 @@ export class TownScene extends WorldScene {
   private openPlots(): { plot: TownPlot; hh: string }[] {
     return TOWN_PLOTS.flatMap((plot, i) => {
       const hh = this.plotViews[i]?.household;
-      return hh && canEnter(hh) ? [{ plot, hh }] : [];
+      return hh && (hh === SHOW || canEnter(hh)) ? [{ plot, hh }] : [];
     });
   }
 
+  private route: { x: number; y: number }[] = [];
+
+  /** Photograph the whole town for the map: ground, buildings, trees and props, without people, tags or lights. */
+  private snapTown() {
+    const w = TOWN_W * TILE;
+    const h = TOWN_H * TILE;
+    const key = 'town-picture';
+    if (this.textures.exists(key)) this.textures.remove(key);
+    const dt = this.textures.addDynamicTexture(key, w, h);
+    if (!dt) return;
+    const people = new Set<unknown>([this.player, this.pip]);
+    const shown = this.children.list
+      .filter((o) => {
+        const g = o as Phaser.GameObjects.GameObject & { visible?: boolean; depth: number };
+        return g.visible !== false && g.depth < 8000 && !(o instanceof Phaser.GameObjects.Text) && !(o instanceof Phaser.GameObjects.Sprite) && !(o instanceof Phaser.GameObjects.Zone) && !people.has(o);
+      })
+      .sort((a, b) => (a as unknown as { depth: number }).depth - (b as unknown as { depth: number }).depth);
+    dt.draw(shown);
+    dt.render();
+    dt.snapshot((img) => {
+      if (img instanceof HTMLImageElement) Object.assign(townPicture, { url: img.src, w, h });
+      this.textures.remove(key);
+    });
+  }
+  private leg: { x: number; y: number } | null = null;
+
+  protected onManualMove() {
+    this.route = [];
+  }
+
+  /** The map's "Walk there": a breadth-first path over free tiles to the tile below a door, then walk it. */
+  private walkTo(door: { x: number; y: number }) {
+    const map = townMap!;
+    const bodies = [...this.physics.world.staticBodies];
+    const free = (x: number, y: number) => {
+      if (!map.isLand(x, y)) return false;
+      const cx = x * TILE + 8;
+      const cy = y * TILE + 12;
+      return !bodies.some((b) => cx + 4 > b.x && cx - 4 < b.x + b.width && cy > b.y && cy - 4 < b.y + b.height);
+    };
+    const start = { x: Math.floor(this.player.x / TILE), y: Math.floor((this.player.y - 1) / TILE) };
+    const goal = { x: door.x, y: door.y + 1 };
+    const key = (x: number, y: number) => y * TOWN_W + x;
+    const from = new Map<number, number>([[key(start.x, start.y), -1]]);
+    const queue = [start];
+    while (queue.length) {
+      const c = queue.shift()!;
+      if (c.x === goal.x && c.y === goal.y) break;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const n = { x: c.x + dx, y: c.y + dy };
+        const k = key(n.x, n.y);
+        if (n.x < 0 || n.y < 0 || n.x >= TOWN_W || n.y >= TOWN_H || from.has(k) || !(free(n.x, n.y) || (n.x === goal.x && n.y === goal.y))) continue;
+        from.set(k, key(c.x, c.y));
+        queue.push(n);
+      }
+    }
+    if (!from.has(key(goal.x, goal.y))) return bus.emit('toast', 'No way through from here. Try walking a little first.');
+    const path: { x: number; y: number }[] = [];
+    for (let k = key(goal.x, goal.y); k !== -1 && k !== key(start.x, start.y); k = from.get(k)!) path.unshift({ x: (k % TOWN_W) * TILE + 8, y: Math.floor(k / TOWN_W) * TILE + 12 });
+    // Then step up through the door.
+    path.push({ x: door.x * TILE + 8, y: door.y * TILE + 8 });
+    // Keep only the corners, so the walk is a few long straight legs.
+    this.route = path.filter((p, i) => i === path.length - 1 || !(i > 0 && (path[i - 1].x === p.x) === (p.x === path[i + 1].x) && (path[i - 1].y === p.y) === (p.y === path[i + 1].y)));
+    this.leg = null;
+  }
+
   protected tick(dt: number) {
+    // Walking a route: on to the next corner when close to this one (or when stopped).
+    if (this.route.length && (!this.leg || !this.walking() || Math.hypot(this.leg.x - this.player.x, this.leg.y - this.player.y) < 4)) {
+      this.leg = this.route.shift()!;
+      this.walkTowards(this.leg.x, this.leg.y);
+    }
     this.life?.update(dt, this.phase === 'night');
+    this.corners?.update(dt);
+    this.shore?.update(dt);
+    this.hill?.update(dt);
+    this.garden?.update(dt);
     this.petIt.x = this.pip.x;
     this.petIt.y = this.pip.y;
     const tx = Math.floor(this.player.x / TILE);
     const ty = Math.floor((this.player.y - 1) / TILE);
     if (tx === TOWN_LIBRARY_DOOR.x && ty === TOWN_LIBRARY_DOOR.y) this.goInside('Library');
     if (tx === CAFE_DOOR.x && ty === CAFE_DOOR.y) this.goInside('Cafe');
+    if (tx === HUB_DOOR.x && ty === HUB_DOOR.y) this.goInside('Hub');
     const myHh = myHousehold()?.id;
-    for (const { plot, hh } of this.openPlots()) if (tx === plot.door.x && ty === plot.door.y) this.goInside('House', hh === myHh ? {} : { visit: hh });
+    for (const { plot, hh } of this.openPlots()) if (tx === plot.door.x && ty === plot.door.y) this.goInside('House', hh === SHOW ? { demo: true } : hh === myHh ? {} : { visit: hh });
     // Doorways I may not go through stay solid.
     this.plotViews.forEach((v) => {
-      if (v?.door?.body) (v.door.body as Phaser.Physics.Arcade.StaticBody).enable = !(v.household && canEnter(v.household));
+      if (v?.door?.body) (v.door.body as Phaser.Physics.Arcade.StaticBody).enable = !(v.household && (v.household === SHOW || canEnter(v.household)));
     });
 
     TOWN_BENCHES.forEach((b, i) => {

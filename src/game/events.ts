@@ -20,7 +20,7 @@ export interface BusEvents {
   /** UI → Game: the touch Act button. */
   act: void;
   /** Game → UI: the active scene changed. */
-  scene: 'island' | 'library' | 'house' | 'cafe' | 'visit';
+  scene: 'island' | 'library' | 'house' | 'cafe' | 'hub' | 'garden' | 'visit';
   /** Game → UI: the player opened the wardrobe. */
   'open-look': void;
   /** Game → UI: open the furniture shop. */
@@ -29,6 +29,28 @@ export interface BusEvents {
   'open-town': void;
   /** Game → UI: the noticeboard in the town square. */
   'open-notices': void;
+  /** The library's front desk: your library card. */
+  'open-library-card': void;
+  /** The café counter: Bea's chalk menu. */
+  'open-cafe-menu': void;
+  /** The Study Garden's sign (seats and who is in each) and its book crate (sounds and sky). */
+  'open-garden-sign': void;
+  'open-garden-crate': void;
+  /** The player walked into (true) or out of (false) the Study Garden in town: its sounds follow. */
+  'in-garden': boolean;
+  /** The vine arch into the mist, in town. */
+  'open-mistwood': void;
+  /** The sign on a free plot (its number). */
+  'open-free-plot': number;
+  /** A campfire I'm going to is starting (its group id): offer to walk there. */
+  'campfire-due': string;
+  /** The campfire sign. */
+  'open-campfire': void;
+  /** The break round's card at the campfire (question, marshmallow, lantern). */
+  'open-fire-break': void;
+  'open-sky': 'tonight' | 'last';
+  /** The town map's "Walk there": a door to walk to (tile units). */
+  'walk-to': { x: number; y: number };
   /** Game → UI: a mailbox: '' for mine (read my notes), or a household id (leave them a note). */
   'open-mail': string;
   /** UI → Game: walk home (from the town panel). */
@@ -45,6 +67,12 @@ export interface BusEvents {
 
 /** Where the player is right now (world pixels), for the island map. Written by the world every frame. */
 export const whereAmI = { scene: 'island' as BusEvents['scene'], x: 0, y: 0 };
+/** Whether someone's chat reaches me where I am (the library whispers); set by the scene I'm in. */
+/** A picture of the whole town (taken by the town scene, without people or lights) for the town map. */
+/** A walk the town map asked for from inside a building: the town starts it on arrival. */
+export const pendingWalk = { to: null as { x: number; y: number } | null };
+export const townPicture = { url: null as string | null, w: 0, h: 0 };
+export const hearing = { hears: (_uid: string) => true };
 
 /** True while a React panel is open: the world then ignores movement and interaction keys. */
 let uiBlocking = false;

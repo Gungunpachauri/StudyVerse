@@ -7,7 +7,7 @@ import { cleanHome, type HomeItem } from '../logic/home';
 
 // Live state of the two-player session. Transient: never saved locally, rebuilt from Firebase on every visit.
 
-export type SceneName = 'island' | 'library' | 'house' | 'cafe';
+export type SceneName = 'island' | 'library' | 'house' | 'cafe' | 'hub' | 'garden';
 export type Dir = 'down' | 'left' | 'right' | 'up';
 
 /** Where a player is and what they are doing, a few times a second while they move. */
@@ -22,6 +22,11 @@ export interface Pose {
   seat?: SeatPose | null;
   /** Their draw depth while on furniture, so they appear behind tables and under the duvet. */
   z?: number | null;
+  /** While studying: when their session ends (their clock, ms), and the subject's name. Older clients leave it out. */
+  focus?: number | null;
+  subj?: string | null;
+  /** While on a break: when it ends. */
+  brk?: number | null;
 }
 
 /** One chat line, shown in a bubble over the speaker's head for a few seconds. `at` is the sender's clock (ms). */

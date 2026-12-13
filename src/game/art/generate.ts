@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { addGardenArt } from './garden';
+import { addCornerArt } from './corners';
 import { pen, shade, SL, type Pen } from './draw';
 import { drawOwnFurniture } from './ownFurniture';
 import type { FlowerKind } from '../../store/types';
@@ -36,11 +38,56 @@ const SOURCES = {
   lzInteriors: 'limezu/interiors.png',
 } as const;
 /** A source sheet: a downloaded pack, or 'own' for the pieces drawn in code (drawOwnFurniture). */
-type Src = keyof typeof SOURCES | 'own';
+type Src = keyof typeof SOURCES | 'own' | Tinted;
+
+/** The living-room sheet recoloured, so the café and the Study Hub each get chairs, tables and sofas of their own
+ *  (same shapes, so sitting lines up): hue (degrees), saturation (0-1) and how much lighter. */
+const TINTS = {
+  livingRose: [348, 0.42, 0.06],
+  livingSun: [44, 0.72, 0.2],
+  livingLilac: [268, 0.3, 0.14],
+  livingPale: [34, 0.3, 0.26],
+  livingSage: [105, 0.24, 0.1],
+} as const;
+type Tinted = keyof typeof TINTS;
+
+function tinted(src: CanvasImageSource & { width: number; height: number }, [hue, sat, lift]: readonly [number, number, number]): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = src.width;
+  c.height = src.height;
+  const ctx = c.getContext('2d')!;
+  ctx.drawImage(src, 0, 0);
+  const img = ctx.getImageData(0, 0, c.width, c.height);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (!d[i + 3]) continue;
+    const r = d[i] / 255;
+    const g = d[i + 1] / 255;
+    const b = d[i + 2] / 255;
+    const l0 = (Math.max(r, g, b) + Math.min(r, g, b)) / 2;
+    // Outlines and the darkest shadows stay as they are.
+    if (l0 < 0.16) continue;
+    const l = Math.min(0.92, l0 + lift * (1 - l0));
+    const q = l < 0.5 ? l * (1 + sat) : l + sat - l * sat;
+    const p = 2 * l - q;
+    const h = hue / 360;
+    const ch = (t: number) => {
+      t = (t + 1) % 1;
+      return t < 1 / 6 ? p + (q - p) * 6 * t : t < 1 / 2 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p;
+    };
+    d[i] = Math.round(ch(h + 1 / 3) * 255);
+    d[i + 1] = Math.round(ch(h) * 255);
+    d[i + 2] = Math.round(ch(h - 1 / 3) * 255);
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
 
 export function preloadArt(scene: Phaser.Scene) {
   const base = import.meta.env.BASE_URL + 'art/';
   for (const [k, f] of Object.entries(SOURCES)) scene.load.image(`src:${k}`, base + f);
+  // Ninja Adventure's emotes (CC0), one 14x13 frame each: shown over heads (see world/bubble.ts).
+  scene.load.spritesheet('emotes', base + 'ninja/emotes.png', { frameWidth: 14, frameHeight: 13 });
 }
 
 let IMG = {} as Record<Src, CanvasImageSource>;
@@ -378,6 +425,21 @@ const CAFE_OWN: BuildingSpec = {
   flowerRow: 24,
 };
 
+// The Study Hub (one style for both art sets): sage plaster, a green awning, a book over the door.
+export const HUB_ART: BuildingSpec = {
+  tiles: 9,
+  wallH: 44,
+  door: 88,
+  windows: [[16, 24], [44, 24], [112, 24]],
+  roofHue: 110,
+  wall: 'planks',
+  wallColor: '#d6e3c3',
+  awning: ['#7a9e6a', '#fbf3df'],
+  doorColor: '#5f7f55',
+  sign: 'book',
+  flowerRow: 24,
+};
+
 // Today's buildings (the default): log walls from the Sprout Lands house, the cottages differ only by roof colour.
 const LIBRARY_CLASSIC: BuildingSpec = {
   tiles: 12,
@@ -636,36 +698,75 @@ function drawBuilding(s: BuildingSpec, lit: boolean): Pen {
   return p;
 }
 
-/** The fountain in the town square: a round stone basin with a spout (32x32, standing on 2x2 tiles). Dry, it waits for the town goal. */
+/**
+ * The fountain in the town square (48x44, standing on 3x2 tiles): a wide oval stone basin, a column with a raised
+ * bowl, and a jet that splashes down into the basin. Dry, it waits for the town goal.
+ */
 function drawFountain(dry = false): Pen {
-  const p = pen(32, 32);
-  const stone = '#c9c3b6';
+  const p = pen(48, 44);
+  const stone = '#d6d0c4';
+  const stoneMid = '#c2bbae';
   const stoneDark = '#9d958a';
-  const water = dry ? '#a9b6ad' : '#7ec3d9';
+  const water = dry ? '#b4bdb2' : '#7ec3d9';
+  const shine = '#d6f1ff';
   const ellipse = (cx: number, cy: number, rx: number, ry: number, c: string) => {
     for (let y = -ry; y <= ry; y++) {
       const half = Math.round(rx * Math.sqrt(1 - (y / (ry + 0.5)) ** 2));
       p.R(cx - half, cy + y, half * 2, 1, c);
     }
   };
-  ellipse(16, 23, 15, 8, SL.outline);
-  ellipse(16, 23, 14, 7, stoneDark);
-  ellipse(16, 22, 14, 6, stone);
-  ellipse(16, 22, 11, 4, water);
+  // The basin: an outline, its stone side, the rim and the pool.
+  ellipse(24, 34, 23, 9, SL.outline);
+  ellipse(24, 34, 22, 8, stoneDark);
+  ellipse(24, 32, 22, 7, stoneMid);
+  ellipse(24, 31, 21, 6, stone);
+  ellipse(24, 31, 18, 4, water);
   if (!dry) {
-    p.R(9, 21, 3, 1, '#d6f1cd');
-    p.R(20, 23, 4, 1, '#d6f1cd');
+    p.R(12, 30, 4, 1, shine);
+    p.R(30, 33, 5, 1, shine);
+    p.R(20, 34, 3, 1, shine);
+  } else {
+    p.R(14, 31, 3, 1, stoneDark);
+    p.R(31, 30, 2, 1, stoneDark);
   }
-  // The spout: a column with a little bowl and a jet of water.
-  p.R(14, 8, 4, 15, SL.outline);
-  p.R(15, 9, 2, 13, stone);
-  ellipse(16, 9, 6, 2, SL.outline);
-  ellipse(16, 9, 5, 1, stone);
+  // The column and the raised bowl.
+  p.R(21, 14, 6, 18, SL.outline);
+  p.R(22, 15, 4, 16, stone);
+  p.R(22, 15, 1, 16, '#ece7dc');
+  ellipse(24, 15, 9, 3, SL.outline);
+  ellipse(24, 14, 8, 2, stone);
+  ellipse(24, 14, 6, 1, water);
+  p.R(23, 7, 2, 6, SL.outline);
+  p.R(22, 6, 4, 2, stone);
   if (!dry) {
-    p.R(15, 1, 2, 7, water);
-    p.R(13, 3, 1, 4, water);
-    p.R(18, 3, 1, 4, water);
-    p.R(15, 0, 2, 1, '#d6f1cd');
+    // The jet, and water spilling from the bowl into the basin.
+    p.R(23, 0, 2, 7, water);
+    p.R(23, 0, 1, 2, shine);
+    p.R(20, 2, 1, 4, water);
+    p.R(27, 2, 1, 4, water);
+    p.R(15, 15, 1, 12, water);
+    p.R(32, 15, 1, 12, water);
+    p.R(15, 26, 2, 1, shine);
+    p.R(31, 26, 2, 1, shine);
+  }
+  return p;
+}
+
+/** The round cobbled circle under the fountain (112x72): grey stones in rows, a darker edge. */
+function drawFountainPlaza(): Pen {
+  const p = pen(112, 72);
+  const rx = 55;
+  const ry = 35;
+  for (let y = 0; y < 72; y++) {
+    const dy = (y + 0.5 - 36) / ry;
+    if (Math.abs(dy) >= 1) continue;
+    const half = Math.round(rx * Math.sqrt(1 - dy * dy));
+    const x0 = 56 - half;
+    p.R(x0, y, half * 2, 1, '#a9a196');
+    if (half > 2) p.R(x0 + 2, y, half * 2 - 4, 1, '#cfc9bd');
+    // Brick rows: a mortar line every 5 rows, and joints offset row by row.
+    if (y % 5 === 0 && half > 3) p.R(x0 + 2, y, half * 2 - 4, 1, '#b8b1a5');
+    else if (half > 3) for (let x = x0 + 3 + (Math.floor(y / 5) % 2) * 4; x < x0 + half * 2 - 3; x += 8) p.R(x, y, 1, 1, '#b8b1a5');
   }
   return p;
 }
@@ -936,12 +1037,15 @@ function drawLamp(): Pen {
   return p;
 }
 
-/** A picnic blanket with a basket and fruit. */
-function drawPicnic(): Pen {
-  const p = pen(36, 22);
-  // A red and cream checked blanket.
-  p.R(1, 6, 34, 16, SL.outline);
-  for (let y = 0; y < 7; y++) for (let x = 0; x < 16; x++) p.R(2 + x * 2, 7 + y * 2, 2, 2, (x + y) % 2 ? SL.cream : SL.rose);
+/** A picnic blanket with a basket and fruit: for two (36x22), four (52x34) or six (68x34). */
+function drawPicnic(seats: 2 | 4 | 6 = 2): Pen {
+  const w = seats === 2 ? 36 : seats === 4 ? 52 : 68;
+  const h = seats === 2 ? 22 : 34;
+  const p = pen(w, h);
+  // A red and cream checked blanket (the big ones in sage and cream, the six in sky blue).
+  const check = seats === 2 ? SL.rose : seats === 4 ? '#9bbf8a' : '#a9cfd9';
+  p.R(1, 6, w - 2, h - 6, SL.outline);
+  for (let y = 0; y < (h - 8) / 2; y++) for (let x = 0; x < (w - 4) / 2; x++) p.R(2 + x * 2, 7 + y * 2, 2, 2, (x + y) % 2 ? SL.cream : check);
   p.R(4, 0, 12, 9, SL.outline);
   p.R(5, 3, 10, 5, SL.tan);
   p.R(5, 3, 10, 1, '#eeba77');
@@ -955,7 +1059,7 @@ function drawPicnic(): Pen {
 interface RoomZone {
   /** Paint our own wall over the pack's: 'library' is blue-striped paper over red panelling; 'cafe' is mint stripes over
    *  wood, with a cream and terracotta chequered floor. */
-  wall?: 'library' | 'cafe';
+  wall?: 'library' | 'cafe' | 'lilac';
   x0: number;
   x1: number;
   paper: [number, number];
@@ -986,7 +1090,7 @@ export const HOUSE_ROOM: RoomSpec = {
   wallRows: 4,
   door: 12,
   zones: [
-    { x0: 16, x1: 144, paper: PAPER.pink, wainscot: WAINSCOT.light, floor: FLOOR.planks },
+    { x0: 16, x1: 144, paper: PAPER.pink, wainscot: WAINSCOT.light, floor: FLOOR.planks, wall: 'lilac' },
     { x0: 144, x1: 272, paper: PAPER.cream, wainscot: WAINSCOT.light, floor: FLOOR.planks },
     { x0: 272, x1: 400, paper: PAPER.mint, wainscot: WAINSCOT.grey, floor: FLOOR.tiles },
   ],
@@ -1008,14 +1112,22 @@ export const LIBRARY_ROOM: RoomSpec = {
 };
 /** The town library: wider, with room for five study tables of two. */
 export const TOWN_LIBRARY_ROOM: RoomSpec = {
-  cols: 23,
-  rows: 14,
+  cols: 30,
+  rows: 18,
   wallRows: 3,
-  door: 11,
-  zones: [{ x0: 16, x1: 352, paper: PAPER.cream, wainscot: WAINSCOT.dark, floor: FLOOR.planks, wall: 'library' }],
-  windows: [[172, 8]],
+  door: 15,
+  zones: [{ x0: 16, x1: 464, paper: PAPER.cream, wainscot: WAINSCOT.dark, floor: FLOOR.planks, wall: 'library' }],
+  windows: [[220, 8]],
 };
 /** The town café: a pink-papered room with a tiled floor, small tables and a counter. */
+export const HUB_ROOM: RoomSpec = {
+  cols: 30,
+  rows: 18,
+  wallRows: 3,
+  door: 15,
+  zones: [{ x0: 16, x1: 464, paper: PAPER.mint, wainscot: WAINSCOT.light, floor: FLOOR.planks }],
+  windows: [[56, 8], [184, 8], [264, 8], [392, 8]],
+};
 export const CAFE_ROOM: RoomSpec = {
   cols: 19,
   rows: 12,
@@ -1046,6 +1158,8 @@ const ROOM_ITEMS = {
   coffeeTable: one('bgLiving', 568, 182, 32, 16),
   table: one('bgLiving', 16, 160, 48, 32),
   chairDown: one('bgLiving', 128, 144, 16, 32),
+  /** The same chair seen from behind (its back towards you). */
+  chairUp: one('bgLiving', 176, 144, 16, 32),
   chairLeft: one('bgLiving', 224, 144, 16, 32),
   chairRight: one('bgLiving', 256, 144, 16, 32),
   fridge: one('bgKitchen', 356, 24, 24, 56),
@@ -1068,6 +1182,15 @@ const ROOM_ITEMS = {
   bookcases2: one('lzInteriors', 160, 1142, 96, 34),
   globe: one('lzInteriors', 193, 1057, 13, 21),
   worldMap: one('lzInteriors', 160, 1065, 32, 19),
+  libFireplace: one('lzInteriors', 64, 1080, 32, 52),
+  lzDesk: one('lzInteriors', 80, 949, 32, 21),
+  // The same desk, as a seat at home (the library draws its desks itself).
+  studyDesk: one('lzInteriors', 80, 949, 32, 21),
+  lzChairBack: one('lzInteriors', 210, 993, 12, 22),
+  lzLamp: one('lzInteriors', 226, 920, 12, 18),
+  lzGlobe: one('lzInteriors', 209, 577, 13, 21),
+  bookcaseB: one('lzInteriors', 192, 1094, 32, 34),
+  bookcaseC: one('lzInteriors', 224, 1094, 32, 34),
   palm: one('lzInteriors', 213, 704, 23, 31),
   bushPlant: one('lzInteriors', 167, 713, 18, 31),
   rugGold: one('lzInteriors', 114, 244, 60, 40),
@@ -1118,6 +1241,31 @@ const ROOM_ITEMS = {
   bistroTableStudy: one('own', 0, 208, 26, 28),
   laptop: one('own', 26, 208, 14, 10),
   notebooks: one('own', 40, 208, 12, 9),
+  // The café's own colours: rose chairs and sofas.
+  roseChairDown: one('livingRose', 128, 144, 16, 32),
+  roseChairLeft: one('livingRose', 224, 144, 16, 32),
+  roseChairRight: one('livingRose', 256, 144, 16, 32),
+  roseSofaL: one('livingRose', 145, 16, 31, 48),
+  roseSofaR: one('livingRose', 192, 16, 31, 48),
+  // The café's booths: a high-backed bench, its table, and the bench facing it (seen from behind).
+  boothBench: one('own', 32, 240, 36, 24),
+  boothTable: one('own', 104, 240, 36, 20),
+  boothBenchBack: one('own', 68, 240, 36, 16),
+  // The Study Hub's own set: pale study tables, sunny, lilac and sage chairs, carrels, a big planning board.
+  paleTable: one('livingPale', 16, 160, 48, 32),
+  paleRoundTable: one('livingPale', 16, 208, 32, 32),
+  sunChairDown: one('livingSun', 128, 144, 16, 32),
+  sunChairLeft: one('livingSun', 224, 144, 16, 32),
+  sunChairRight: one('livingSun', 256, 144, 16, 32),
+  lilacChairLeft: one('livingLilac', 224, 144, 16, 32),
+  lilacChairRight: one('livingLilac', 256, 144, 16, 32),
+  sageChairDown: one('livingSage', 128, 144, 16, 32),
+  sageChairLeft: one('livingSage', 224, 144, 16, 32),
+  sageChairRight: one('livingSage', 256, 144, 16, 32),
+  carrel: one('own', 0, 240, 32, 36),
+  studyBoard: one('own', 140, 240, 80, 28),
+  waterCooler: one('own', 220, 240, 12, 30),
+  nookStool: one('own', 232, 240, 16, 12),
 } satisfies Record<string, Part[]>;
 export type RoomItem = keyof typeof ROOM_ITEMS;
 // Every piece in the furniture shop must have art here.
@@ -1204,20 +1352,36 @@ function drawInterior(spec: RoomSpec): Pen {
     fill(z.floor[0] + 1, z.floor[1] + 1, 62, 46, z.x0, wallH, w, floorH);
     if (z.wall === 'library') {
       for (let x = z.x0; x < z.x1; x += 8) {
-        R(x, 0, 4, paperH, '#2c3f6b');
-        R(x + 4, 0, 4, paperH, '#3b558a');
-        R(x + 5, 0, 1, paperH, '#4a679e');
+        R(x, 0, 4, paperH, '#1e2840');
+        R(x + 4, 0, 4, paperH, '#253252');
+        R(x + 5, 0, 1, paperH, '#2c3a5e');
       }
-      R(z.x0, paperH - 2, w, 2, '#e8b84a');
-      R(z.x0, paperH, w, 32, '#7a2e2a');
-      R(z.x0, paperH, w, 3, '#a8463a');
-      R(z.x0, paperH + 3, w, 1, '#5e2426');
+      R(z.x0, paperH - 2, w, 2, '#a88a4c');
+      R(z.x0, paperH, w, 32, '#3b2820');
+      R(z.x0, paperH, w, 3, '#5a3e2e');
+      R(z.x0, paperH + 3, w, 1, '#2a1c16');
       for (let x = z.x0 + 4; x < z.x1 - 20; x += 28) {
-        R(x, paperH + 7, 22, 20, '#5e2426');
-        R(x + 1, paperH + 8, 20, 18, '#8a3530');
-        R(x + 1, paperH + 8, 20, 1, '#a8463a');
+        R(x, paperH + 7, 22, 20, '#2a1c16');
+        R(x + 1, paperH + 8, 20, 18, '#453024');
+        R(x + 1, paperH + 8, 20, 1, '#5a3e2e');
       }
-      R(z.x0, paperH + 29, w, 3, '#5e2426');
+      R(z.x0, paperH + 29, w, 3, '#2a1c16');
+      // A dark plank floor: long boards with staggered joints.
+      for (let y = wallH, row = 0; y < wallH + floorH; y += 8, row++) {
+        R(z.x0, y, w, 8, row % 2 ? '#4a3427' : '#513a2c');
+        R(z.x0, y, w, 1, '#3a291f');
+        for (let x = z.x0 + ((row * 23) % 48); x < z.x1; x += 48) R(x, y + 1, 1, 7, '#3a291f');
+        for (let x = z.x0 + ((row * 37) % 30); x < z.x1; x += 30) R(x, y + 4, 6, 1, row % 2 ? '#523b2d' : '#5a4132');
+      }
+    }
+    if (z.wall === 'lilac') {
+      // The bedroom: soft lilac stripes with a little sprig pattern, over the pack's wainscot.
+      for (let x = z.x0; x < z.x1; x += 8) {
+        R(x, 0, 4, paperH, '#d9cdea');
+        R(x + 4, 0, 4, paperH, '#e8def2');
+      }
+      for (let y = 6; y < paperH - 4; y += 12) for (let x = z.x0 + 2 + ((y / 12) % 2) * 4; x < z.x1; x += 16) R(x, y, 2, 2, '#b9a6d6');
+      R(z.x0, paperH - 2, w, 2, '#c5b6e0');
     }
     if (z.wall === 'cafe') {
       for (let x = z.x0; x < z.x1; x += 8) {
@@ -1306,34 +1470,22 @@ function drawDesk(): Pen {
   return p;
 }
 
-/** The town library's desk: red wood with brass corners, and the same book, candle and plant as the plain desk. */
-function drawRedDesk(): Pen {
-  const p = pen(48, 24);
+/** A big rug for the long table: muted red with a gold border. */
+function drawLongRug(): Pen {
+  const w = 152;
+  const h = 84;
+  const p = pen(w, h);
   const { R } = p;
-  const o = SL.outline;
-  R(0, 8, 48, 13, o);
-  R(1, 9, 46, 8, '#a83f33');
-  R(1, 9, 46, 1, '#cf6e4c');
-  for (let x = 6; x < 44; x += 9) R(x, 11, 5, 1, '#8a3530');
-  R(1, 17, 46, 3, '#6b2a2a');
-  for (const x of [1, 43]) {
-    R(x, 9, 4, 3, '#e8b84a');
-    R(x, 17, 4, 3, '#b5832f');
+  R(0, 0, w, h, '#3a1c1a');
+  R(1, 1, w - 2, h - 2, '#7a3a32');
+  R(4, 4, w - 8, h - 8, '#a8884a');
+  R(5, 5, w - 10, h - 10, '#6a2e2a');
+  R(9, 9, w - 18, h - 18, '#a8884a');
+  R(10, 10, w - 20, h - 20, '#7a3a32');
+  for (let x = 14; x < w - 14; x += 6) {
+    R(x, 2, 2, 1, '#a8884a');
+    R(x, h - 3, 2, 1, '#a8884a');
   }
-  R(3, 20, 3, 4, o);
-  R(42, 20, 3, 4, o);
-  R(17, 4, 14, 7, o);
-  R(18, 5, 6, 5, SL.paper);
-  R(24, 5, 6, 5, SL.paper);
-  R(19, 7, 4, 1, SL.woodMid);
-  R(25, 7, 4, 1, SL.woodMid);
-  R(38, 3, 4, 8, o);
-  R(39, 4, 2, 6, SL.cream);
-  R(39, 1, 2, 2, '#ffcf5a');
-  R(4, 5, 7, 6, o);
-  R(5, 6, 5, 4, SL.rose);
-  R(5, 1, 2, 5, SL.leaf);
-  R(8, 0, 2, 6, SL.leafLight);
   return p;
 }
 
@@ -1356,13 +1508,9 @@ function drawSmall(): Record<string, Pen> {
   chairBack.R(0, 0, 12, 6, SL.outline);
   chairBack.R(1, 1, 10, 4, SL.woodMid);
   chairBack.R(1, 1, 10, 1, SL.woodLight);
-  const chairBackRed = pen(12, 6);
-  chairBackRed.R(0, 0, 12, 6, SL.outline);
-  chairBackRed.R(1, 1, 10, 4, '#355a94');
-  chairBackRed.R(1, 1, 10, 1, '#e8b84a');
   const sparkle = pen(3, 1);
   sparkle.R(0, 0, 3, 1, '#d6f1cd');
-  return { px, heart, chair, chairBack, chairBackRed, sparkle };
+  return { px, heart, chair, chairBack, sparkle };
 }
 
 
@@ -1499,6 +1647,7 @@ export function generateArt(scene: Phaser.Scene) {
   if (scene.textures.exists('tiles')) return;
   IMG = Object.fromEntries(Object.keys(SOURCES).map((k) => [k, scene.textures.get(`src:${k}`).getSourceImage() as CanvasImageSource])) as Record<Src, CanvasImageSource>;
   IMG.own = drawOwnFurniture().canvas;
+  for (const [k, t] of Object.entries(TINTS) as [Tinted, readonly [number, number, number]][]) IMG[k] = tinted(IMG.bgLiving as HTMLImageElement, t);
 
   scene.textures.addCanvas('tiles', drawTiles().canvas);
   addSheet(scene, 'water', drawWater(), 16, 16);
@@ -1521,6 +1670,8 @@ export function generateArt(scene: Phaser.Scene) {
   });
   scene.textures.addCanvas('cafe', drawBuilding(CAFE_ART, false).canvas);
   scene.textures.addCanvas('cafe-lit', drawBuilding(CAFE_ART, true).canvas);
+  scene.textures.addCanvas('hub', drawBuilding(HUB_ART, false).canvas);
+  scene.textures.addCanvas('hub-lit', drawBuilding(HUB_ART, true).canvas);
   scene.textures.addCanvas('fountain', drawFountain().canvas);
   scene.textures.addCanvas('fountain-dry', drawFountain(true).canvas);
   addSheet(scene, 'mailbox', drawMailbox(), 12, 18);
@@ -1537,6 +1688,9 @@ export function generateArt(scene: Phaser.Scene) {
   scene.textures.addCanvas('bench', bench.seat.canvas);
   scene.textures.addCanvas('bench-back', bench.back.canvas);
   scene.textures.addCanvas('picnic', drawPicnic().canvas);
+  scene.textures.addCanvas('picnic-4', drawPicnic(4).canvas);
+  scene.textures.addCanvas('picnic-6', drawPicnic(6).canvas);
+  scene.textures.addCanvas('fountain-plaza', drawFountainPlaza().canvas);
   scene.textures.addCanvas('coop', sheet('coop', 48, 48).canvas);
   scene.textures.addCanvas('sign', drawSign().canvas);
   scene.textures.addCanvas('fence', drawFence().canvas);
@@ -1548,9 +1702,10 @@ export function generateArt(scene: Phaser.Scene) {
   scene.textures.addCanvas('library-room', drawInterior(LIBRARY_ROOM).canvas);
   scene.textures.addCanvas('town-library-room', drawInterior(TOWN_LIBRARY_ROOM).canvas);
   scene.textures.addCanvas('cafe-room', drawInterior(CAFE_ROOM).canvas);
+  scene.textures.addCanvas('hub-room', drawInterior(HUB_ROOM).canvas);
   addRoomItems(scene);
   scene.textures.addCanvas('desk', drawDesk().canvas);
-  scene.textures.addCanvas('desk-red', drawRedDesk().canvas);
+  scene.textures.addCanvas('rug-long', drawLongRug().canvas);
   for (const [key, p] of Object.entries(drawSmall())) scene.textures.addCanvas(key, p.canvas);
   addSheet(scene, 'props', drawProps(), 16, 32);
   addSheet(scene, 'stall', drawStalls(), 32, 32);
@@ -1560,6 +1715,8 @@ export function generateArt(scene: Phaser.Scene) {
   addSheet(scene, 'bird', drawBird(), 7, 4);
   scene.textures.addCanvas('cloud-shadow', drawCloudShadow().canvas);
   addSheet(scene, 'ripple', drawRipple(), 12, 6);
+  addGardenArt(scene);
+  addCornerArt(scene);
 
   const a = scene.anims;
   for (let tier = 0; tier < 3; tier++) {

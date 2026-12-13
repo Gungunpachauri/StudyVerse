@@ -33,6 +33,13 @@ export interface ActiveSession {
   startedAt: number;
   pausedAt: number | null;
   pausedMs: number;
+  /** Someone else focused with me at some point (the together bonus). Older saves leave it out. */
+  together?: boolean;
+  /** Where it happened (a scene name) and, in the library, which seat. */
+  place?: string;
+  seat?: string;
+  /** At a campfire: the others in the circle (first names). */
+  with?: string[];
 }
 
 export interface SessionRecord {
@@ -49,7 +56,15 @@ export interface SessionRecord {
   xp: number;
   coins: number;
   note: string;
+  /** How it went, if they said (never required). */
+  mood?: Mood;
+  /** Where it happened, which seat, and whether someone focused with me. Older records leave these out. */
+  place?: string;
+  seat?: string;
+  together?: boolean;
+  with?: string[];
 }
+export type Mood = 'calm' | 'good' | 'hard';
 
 export interface Plot {
   kind: FlowerKind | null;
@@ -63,6 +78,7 @@ export interface SessionOutcome {
   xp: number;
   coins: number;
   tapered: boolean;
+  together: boolean;
   levelUp: number | null;
   mistCleared: boolean;
   foundMossling: boolean;
@@ -84,6 +100,8 @@ export interface SaveData {
   plots: Plot[];
   settings: { dailyGoalMin: number; sky: SkyMode; sound: boolean };
   lastOutcome: SessionOutcome | null;
+  /** A drink or cake from the café, waiting on my desk for the next session (optional; older saves leave it out). */
+  treat?: string | null;
   /** My character. Null until chosen: then each seat has its own default look. */
   look: Look | null;
   /** Furniture bought for our house (shared with the partner when signed in). Added in version 2. */

@@ -4,7 +4,7 @@ import { db } from './firebase';
 import { myHousehold, town, townsEnabled, type TownState } from './town';
 import { peers, type Peer } from './peers';
 import { SAY_MAX, syncHomeAt, together, type Pose, type Said } from './together';
-import { gameStore } from '../store/store';
+import { gameStore, subjectById } from '../store/store';
 import { DEFAULT_LOOK, isLook, type Look } from '../logic/people';
 import { cleanHome, type HomeItem } from '../logic/home';
 import { dayKey, weekKey } from '../logic/time';
@@ -35,6 +35,8 @@ export interface Mail {
   name: string;
   text: string;
   at: number;
+  /** An invitation to this group session. */
+  group?: string;
 }
 export interface Notice {
   id: string;
@@ -44,6 +46,58 @@ export interface Notice {
   at: number;
 }
 /** A study timer shared by everyone at one library table. */
+/** A group session planned on the noticeboard, for the library's long table. */
+export interface GroupSession {
+  id: string;
+  by: string;
+  name: string;
+  title: string;
+  /** When it starts (ms). */
+  at: number;
+  /** How long, in minutes. */
+  min: number;
+  /** Who said "I'm in" (the planner always counts). */
+  going: string[];
+  /** Held at the campfire on the shore (else the long table), for up to `seats` people. */
+  place?: 'campfire';
+  seats?: number;
+}
+/** A lily on the garden pond: one per finished garden session, today only (then pressed into the journal). */
+export interface Lily {
+  uid: string;
+  name: string;
+  subject: string;
+  min: number;
+  at: number;
+}
+/** A star over Starwatch Hill: one per finished focus session, anywhere in town. */
+export interface Star {
+  id: string;
+  uid: string;
+  name: string;
+  subject: string;
+  min: number;
+  at: number;
+}
+/** Stars in a day that bring a shooting star over the hill at dusk. */
+export const SKY_GOAL = 20;
+const HIDE_STARS = 'studyverse-hide-stars';
+export const starsHidden = () => localStorage.getItem(HIDE_STARS) === '1';
+export function hideStars(on: boolean) {
+  if (on) localStorage.setItem(HIDE_STARS, '1');
+  else localStorage.removeItem(HIDE_STARS);
+}
+/** A paper lantern sent out over the water at the end of a Campfire Night: one line about what you did. */
+export interface Lantern {
+  uid: string;
+  name: string;
+  text: string;
+  /** Index into the lantern colours. */
+  color: number;
+  /** The campfire session it was sent from. */
+  group: string;
+  at: number;
+}
 export interface TableTimer {
   by: string;
   name: string;
@@ -63,6 +117,28 @@ export interface LiveState {
   knocking: Record<string, true>;
   mail: Mail[];
   notices: Notice[];
+  groups: GroupSession[];
+  /** Who signed up for today's quiet hour in the library. */
+  quiet: string[];
+  /** This week's town jar: coins per member. */
+  jar: Record<string, number>;
+  /** Today's lilies on the garden pond (everyone's). */
+  lilies: Lily[];
+  /** Today's paper lanterns on the water. */
+  lanterns: Lantern[];
+  /** Today's stars (tonight's sky) and yesterday's (last night's sky). */
+  stars: Star[];
+  lastNight: Star[];
+  /** I'm in the campfire circle during its quiet round (chat is off). */
+  fireQuiet: boolean;
+  /** I'm sitting on the Islet's blanket (its two seats share one timer). */
+  islet: boolean;
+  /** Sitting at the garden's arbour table (its shared timer). */
+  arbour: boolean;
+  /** The garden table or spot I sit at (its seat group), if any. */
+  gardenSeat: string | null;
+  /** The campfire session whose circle I'm sitting in (its group id), or null. */
+  campfire: string | null;
   tables: Record<string, TableTimer>;
   /** The furniture of the house I'm visiting. */
   visitHome: { hh: string; items: HomeItem[] } | null;
@@ -93,6 +169,18 @@ export const live = createStore<LiveState>(() => ({
   knocking: {},
   mail: [],
   notices: [],
+  groups: [],
+  quiet: [],
+  jar: {},
+  lilies: [],
+  lanterns: [],
+  stars: [],
+  lastNight: [],
+  fireQuiet: false,
+  islet: false,
+  arbour: false,
+  gardenSeat: null,
+  campfire: null,
   tables: {},
   visitHome: null,
   ...loadPrefs(),
@@ -186,7 +274,7 @@ function stopLive() {
   visitSub = null;
   here = {};
   ctx = null;
-  live.setState({ people: {}, knocks: [], visits: {}, knocking: {}, mail: [], notices: [], tables: {}, visitHome: null });
+  live.setState({ people: {}, knocks: [], visits: {}, knocking: {}, mail: [], notices: [], groups: [], quiet: [], jar: {}, lilies: [], lanterns: [], stars: [], lastNight: [], tables: {}, visitHome: null });
   recomputePeers();
 }
 
@@ -217,10 +305,31 @@ function startLive(townId: string, uid: string, name: string) {
   subs.push(
     gameStore.subscribe((s, prev) => {
       if (s.look !== prev.look && ctx) set(ref(d, `${T()}/players/${uid}/profile/look`), s.look).catch(() => {});
-      if (s.sessions !== prev.sessions) publishStats();
+      if (s.sessions !== prev.sessions) {
+        publishStats();
+        // A star for each newly finished focus session (unless I keep mine out of the sky).
+        const known = new Set(prev.sessions.map((x) => x.id));
+        for (const r of s.sessions)
+          if (!known.has(r.id) && r.minutes >= 1 && !starsHidden()) {
+            const subject = subjectById(s.subjects, r.subjectId)?.name ?? '';
+            set(push(ref(d, `${T()}/stars/${dayKey(r.endedAt)}/${uid}`)), {
+              name: name.slice(0, 40) || 'Player',
+              subject: subject.slice(0, 40),
+              min: Math.max(1, Math.min(240, Math.round(r.minutes))),
+              at: Math.min(Date.now(), r.endedAt),
+            }).catch(() => {});
+          }
+      }
     }),
   );
   publishStats();
+  // The scene may have entered its place before I was signed in (the game opens straight into the town): enter it
+  // properly now, so I am seen there and see everyone in it.
+  const already = live.getState().place;
+  if (already) {
+    live.setState({ place: null });
+    setPlace(already);
+  }
 
   // Everyone's profile, presence and study minutes (small: one entry per person).
   subs.push(
@@ -250,6 +359,56 @@ function startLive(townId: string, uid: string, name: string) {
       (snap) => {
         const raw = (snap.val() as Record<string, Omit<Notice, 'id'>>) ?? {};
         live.setState({ notices: Object.entries(raw).map(([id, n]) => ({ id, ...n })).sort((a, b) => b.at - a.at) });
+      },
+      () => {},
+    ),
+    onValue(
+      query(ref(d, `${T()}/groups`), limitToLast(30)),
+      (snap) => {
+        const raw = (snap.val() as Record<string, Omit<GroupSession, 'id' | 'going'> & { going?: Record<string, true> }>) ?? {};
+        const groups = Object.entries(raw).map(([id, g]) => ({ ...g, id, going: [...new Set([g.by, ...Object.keys(g.going ?? {})])] }));
+        live.setState({ groups: groups.sort((a, b) => a.at - b.at) });
+      },
+      () => {},
+    ),
+    onValue(
+      ref(d, `${T()}/jar/${weekKey(Date.now())}`),
+      (snap) => live.setState({ jar: (snap.val() as Record<string, number>) ?? {} }),
+      () => {},
+    ),
+    onValue(
+      ref(d, `${T()}/quiet/${dayKey(Date.now())}`),
+      (snap) => live.setState({ quiet: Object.keys((snap.val() as Record<string, true>) ?? {}) }),
+      () => {},
+    ),
+    ...[
+      ['stars', dayKey(Date.now())],
+      ['lastNight', dayKey(Date.now() - 86_400_000)],
+    ].map(([key, day]) =>
+      onValue(
+        ref(d, `${T()}/stars/${day}`),
+        (snap) => {
+          const raw = (snap.val() as Record<string, Record<string, Omit<Star, 'uid' | 'id'>>>) ?? {};
+          const list = Object.entries(raw).flatMap(([u, mine]) => Object.entries(mine ?? {}).map(([id, x]) => ({ ...x, id, uid: u })));
+          live.setState({ [key]: list.sort((a, b) => a.at - b.at) } as Partial<LiveState>);
+        },
+        () => {},
+      ),
+    ),
+    onValue(
+      ref(d, `${T()}/lilies/${dayKey(Date.now())}`),
+      (snap) => {
+        const raw = (snap.val() as Record<string, Record<string, Omit<Lily, 'uid'>>>) ?? {};
+        const lilies = Object.entries(raw).flatMap(([uid, mine]) => Object.values(mine ?? {}).map((l) => ({ ...l, uid })));
+        live.setState({ lilies: lilies.sort((a, b) => a.at - b.at) });
+      },
+      () => {},
+    ),
+    onValue(
+      ref(d, `${T()}/lanterns/${dayKey(Date.now())}`),
+      (snap) => {
+        const raw = (snap.val() as Record<string, Omit<Lantern, 'uid'>>) ?? {};
+        live.setState({ lanterns: Object.entries(raw).map(([uid, l]) => ({ ...l, uid })).sort((a, b) => a.at - b.at) });
       },
       () => {},
     ),
@@ -545,6 +704,137 @@ export async function postNotice(text: string): Promise<boolean> {
 export async function deleteNotice(id: string) {
   if (!ctx || !db) return;
   await remove(ref(db, `${T()}/notices/${id}`));
+}
+
+// ---------------- group sessions ----------------
+
+export const GROUP_TITLE_MAX = 60;
+/** A group session is listed from when it is planned until it ends. */
+export const groupOver = (g: GroupSession, now = Date.now()) => g.at + g.min * 60000 < now;
+/** It is on now: from 5 minutes before the start until its planned end. */
+export const groupNow = (g: GroupSession, now = Date.now()) => g.at - 5 * 60000 <= now && !groupOver(g, now);
+
+/** Plans a group session; a campfire one returns its id (for invitations). */
+export async function planGroup(title: string, at: number, min: number, campfire?: { seats: number }): Promise<string | false> {
+  const t = title.replace(/\s+/g, ' ').trim().slice(0, GROUP_TITLE_MAX);
+  if (!ctx || !db || !t) return false;
+  const r = await push(ref(db, `${T()}/groups`), {
+    by: ctx.uid,
+    name: ctx.name.slice(0, 40) || 'Player',
+    title: t,
+    at: Math.round(at),
+    min: Math.round(min),
+    ...(campfire ? { place: 'campfire', seats: Math.max(2, Math.min(8, Math.round(campfire.seats))) } : {}),
+  });
+  return r.key ?? '';
+}
+
+// ---------------- the campfire ----------------
+
+/** After a campfire session the fire keeps going for a break round, then burns down to embers. */
+export const CAMPFIRE_BREAK_MIN = 10;
+export const CAMPFIRE_EMBERS_MIN = 20;
+export const isCampfire = (g: GroupSession) => g.place === 'campfire';
+export const groupEnd = (g: GroupSession) => g.at + g.min * 60000;
+/** The fire's state for the campfire session nearest now. */
+export type FireState = 'cold' | 'lit' | 'break' | 'embers';
+export function campfireState(groups: GroupSession[], now = Date.now()): { g: GroupSession | null; state: FireState } {
+  for (const g of groups.filter(isCampfire)) {
+    const end = groupEnd(g);
+    if (g.at - 5 * 60000 <= now && now < end) return { g, state: 'lit' };
+    if (end <= now && now < end + CAMPFIRE_BREAK_MIN * 60000) return { g, state: 'break' };
+    if (end <= now && now < end + (CAMPFIRE_BREAK_MIN + CAMPFIRE_EMBERS_MIN) * 60000) return { g, state: 'embers' };
+  }
+  return { g: null, state: 'cold' };
+}
+/** The next campfire still to come (or on now). */
+export const nextCampfire = (groups: GroupSession[], now = Date.now()) => groups.filter((g) => isCampfire(g) && groupEnd(g) > now).sort((a, b) => a.at - b.at)[0] ?? null;
+/** Another campfire already planned for (part of) this time, break round included. */
+export const campfireClash = (groups: GroupSession[], at: number, min: number) =>
+  groups.find((g) => isCampfire(g) && at < groupEnd(g) + CAMPFIRE_BREAK_MIN * 60000 && g.at < at + (min + CAMPFIRE_BREAK_MIN) * 60000) ?? null;
+/** Invite a household to a campfire: a note in their mailbox with an "I'm in" button. */
+export async function inviteToGroup(hh: string, g: GroupSession, when: string): Promise<boolean> {
+  if (!ctx || !db) return false;
+  const text = `${firstName(ctx.name)} invites you to a campfire: "${g.title}", ${when}, ${g.min} min. Come and study by the fire!`.slice(0, 200);
+  await push(ref(db, `${T()}/households/${hh}/mail`), { from: ctx.uid, name: ctx.name.slice(0, 40) || 'Player', text, at: Date.now(), group: g.id });
+  return true;
+}
+/** Say "I'm in" (or take it back). */
+export async function joinGroup(id: string, on: boolean) {
+  if (!ctx || !db) return;
+  const r = ref(db, `${T()}/groups/${id}/going/${ctx.uid}`);
+  await (on ? set(r, true) : remove(r));
+}
+export async function cancelGroup(id: string) {
+  if (!ctx || !db) return;
+  await remove(ref(db, `${T()}/groups/${id}`));
+}
+
+// ---------------- the town jar ----------------
+
+/** Put coins in the town jar (they are already taken from my save). */
+export async function addToJar(coins: number) {
+  if (!ctx || !db || coins <= 0) return;
+  const mine = live.getState().jar[ctx.uid] ?? 0;
+  await set(ref(db, `${T()}/jar/${weekKey(Date.now())}/${ctx.uid}`), Math.min(1000, mine + coins));
+}
+export const jarTotal = (jar: Record<string, number>) => Object.values(jar).reduce((a, b) => a + b, 0);
+
+// ---------------- the garden ----------------
+
+/** The garden's arbour table shares one timer, kept with the library tables' timers. */
+export const ARBOUR_TABLE = 't9';
+/** Lilies in a day that make the pond flower white for the town. */
+export const POND_GOAL = 20;
+
+/** Signed in to a town (shared lilies and table timers work). */
+export const liveReady = () => !!ctx && !!db;
+/** My uid in the town ('' when not signed in). */
+export const myUid = () => ctx?.uid ?? '';
+
+/** Where I sit in the garden (a seat group such as 'arbour' or 'bench'), or null. */
+export function setGardenSeat(group: string | null) {
+  live.setState({ gardenSeat: group, arbour: group === 'arbour' });
+}
+
+/** Open my lily on the pond for a finished garden session (decoration only: rewards are unchanged). */
+export async function openLily(subject: string, min: number) {
+  if (!ctx || !db) return;
+  await set(push(ref(db, `${T()}/lilies/${dayKey(Date.now())}/${ctx.uid}`)), {
+    name: ctx.name.slice(0, 40) || 'Player',
+    subject: subject.slice(0, 40),
+    min: Math.max(1, Math.min(180, Math.round(min))),
+    at: Date.now(),
+  });
+}
+
+/** Send my paper lantern out over the water (one a night). */
+export async function sendLantern(text: string, color: number, group: string): Promise<boolean> {
+  const t = text.replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (!ctx || !db || !t) return false;
+  await set(ref(db, `${T()}/lanterns/${dayKey(Date.now())}/${ctx.uid}`), {
+    name: ctx.name.slice(0, 40) || 'Player',
+    text: t,
+    color: Math.max(0, Math.min(4, Math.round(color))),
+    group: group.slice(0, 40),
+    at: Date.now(),
+  });
+  return true;
+}
+/** Owner: take a lantern's line down. */
+export async function removeLantern(uid: string) {
+  if (!ctx || !db) return;
+  await remove(ref(db, `${T()}/lanterns/${dayKey(Date.now())}/${uid}`));
+}
+
+// ---------------- the library's quiet hour ----------------
+
+/** Today's quiet hour in the library (by my clock). */
+export const QUIET_HOUR = { from: 20, to: 21 };
+export async function signQuiet(on: boolean) {
+  if (!ctx || !db) return;
+  const r = ref(db, `${T()}/quiet/${dayKey(Date.now())}/${ctx.uid}`);
+  await (on ? set(r, true) : remove(r));
 }
 
 // ---------------- library tables ----------------
