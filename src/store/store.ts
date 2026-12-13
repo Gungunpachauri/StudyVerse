@@ -356,7 +356,11 @@ export const gameStore = createStore<GameState>()(
       // Saves from before characters existed have no look; a broken one falls back to the default.
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<SaveData>;
-        return { ...current, ...p, look: isLook(p.look) ? p.look : null, home: cleanHome(p.home), treat: p.treat && menuItem(p.treat) ? p.treat : null };
+        // The end-of-session card survives a reload, but not for long: an old one (rewards long since counted) is dropped
+        // rather than popping up days later.
+        const ended = p.lastOutcome ? p.sessions?.find((x) => x.id === p.lastOutcome?.sessionId)?.endedAt : undefined;
+        const lastOutcome = ended !== undefined && Date.now() - ended < 30 * 60_000 ? (p.lastOutcome ?? null) : null;
+        return { ...current, ...p, lastOutcome, look: isLook(p.look) ? p.look : null, home: cleanHome(p.home), treat: p.treat && menuItem(p.treat) ? p.treat : null };
       },
     },
   ),

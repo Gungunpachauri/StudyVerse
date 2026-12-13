@@ -137,8 +137,8 @@ export class HubScene extends WorldScene {
 
     this.petIt = { x: 0, y: 0, r: 16, label: 'Pet Pip', act: () => this.petPip(), when: () => !this.pipAway };
     this.interactables = [
-      { x: BOARD.x + 40, y: 54, r: 22, label: 'Read Rally Board (plan a group session)', act: () => bus.emit('open-notices') },
-      { x: CORK.x + CORK.w / 2, y: 54, r: 18, label: 'Read the Pin Wall', act: () => bus.emit('open-notices') },
+      { x: BOARD.x + 40, y: 54, r: 22, label: "Read the Rally Board (what's on now)", act: () => bus.emit('open-notices', 'rally') },
+      { x: CORK.x + CORK.w / 2, y: 54, r: 18, label: 'Read the Pin Wall', act: () => bus.emit('open-notices', 'pinwall') },
       { x: KIOSK.x + 8, y: KIOSK.y + 30, r: 18, label: 'Tap in at the Hello Post', act: () => this.checkIn() },
       { x: LOCKERS.x + LOCKERS.w / 2, y: LOCKERS.y + LOCKERS.h + 8, r: 24, label: 'Open your cubby (your bag)', act: () => bus.emit('open-shop') },
       ...this.seatsFor(FURNITURE),

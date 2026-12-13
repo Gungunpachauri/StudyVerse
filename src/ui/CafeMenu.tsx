@@ -14,7 +14,7 @@ const SECTIONS: [MenuKind, string][] = [
   ['home', 'Take home'],
 ];
 
-/** Bea's chalk menu: buy a drink or a cake (it sits on your desk next session), or treat someone in the café. */
+/** The café menu: buy a drink or a cake (it sits on your desk next session), or treat someone in the café. */
 export function CafeMenu({ onClose }: { onClose: () => void }) {
   const coins = useGame((s) => s.coins);
   const treat = useGame((s) => s.treat);
@@ -32,13 +32,13 @@ export function CafeMenu({ onClose }: { onClose: () => void }) {
       // A treat for someone else: the café hears about it.
       const them = here.find((p) => p.uid === forWhom);
       say(`Treated ${them?.name.split(' ')[0] ?? 'a friend'} to a ${item.name.toLowerCase()} ☕`);
-      bus.emit('toast', `Bea brings it over to ${them?.name.split(' ')[0] ?? 'them'}.`);
-    } else bus.emit('toast', `Bea: "${item.line}"${item.kind === 'home' ? '' : ' It will sit on your desk next session.'}`);
+      bus.emit('toast', `It's on its way to ${them?.name.split(' ')[0] ?? 'them'}.`);
+    } else bus.emit('toast', `"${item.line}"${item.kind === 'home' ? '' : ' It will sit on your desk next session.'}`);
     onClose();
   };
 
   return (
-    <Modal title="Bea's menu" onClose={onClose}>
+    <Modal title="Café menu" onClose={onClose}>
       <div className="chalk">
         {SECTIONS.map(([kind, title]) => (
           <section key={kind}>

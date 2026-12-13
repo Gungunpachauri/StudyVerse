@@ -2742,3 +2742,464 @@ textarea {
 .app:has(> .title-page) > :not(.title-page):not(.game-host) {
   visibility: hidden;
 }
+
+/* Town panel: a button with its explanation beside it (under it on phones). */
+.town-rows {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 10px 14px;
+  align-items: center;
+  margin: 6px 0 4px;
+}
+.town-rows .hint {
+  margin: 0;
+}
+@media (max-width: 560px) {
+  .town-rows {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .town-rows .hint {
+    margin-bottom: 8px;
+  }
+}
+
+/* The focus timer as a slim bar along the top: it no longer covers the table or the person opposite you. */
+.focus-card.lantern.slim {
+  width: min(520px, calc(100% - 24px));
+  padding: 6px 12px 8px;
+  text-align: left;
+}
+.slim .fc-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.lantern.slim .focus-time {
+  font-size: 30px;
+  line-height: 1;
+  flex: none;
+}
+.slim .fc-text {
+  flex: 1;
+  min-width: 0;
+}
+.lantern.slim .focus-label {
+  justify-content: flex-start;
+  font-size: 13px;
+  gap: 6px;
+}
+.slim .fc-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lantern.slim .focus-power {
+  margin: 2px 0 0;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.slim .fc-actions {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.slim .lantern-bar {
+  height: 6px;
+  margin-top: 6px;
+}
+.slim .fc-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.slim .fc-confirm p {
+  flex: 1;
+  margin: 0;
+  font-size: 12px;
+  color: var(--paper-2);
+}
+.slim button.small {
+  padding: 4px 10px;
+  font-size: 13px;
+}
+/* Who is studying with you: small faces just under the bar, at the side, out of the way. */
+.mates {
+  top: calc(max(12px, env(safe-area-inset-top)) + 70px);
+}
+.mate {
+  padding: 2px 8px 3px 2px;
+  font-size: 11px;
+}
+@media (max-width: 560px) {
+  .lantern.slim .focus-time {
+    font-size: 24px;
+  }
+  .slim .fc-confirm {
+    flex-wrap: wrap;
+  }
+}
+
+/* The study panel, compact: narrower, tighter rows, small chips; the power descriptions are hover tips. */
+.card:has(.study-lead) {
+  width: min(460px, calc(100vw - 24px));
+}
+.card:has(.study-lead) .lead {
+  margin-bottom: 6px;
+}
+.card:has(.study-lead) .field-label {
+  margin: 10px 0 4px;
+}
+.card:has(.study-lead) .chips {
+  gap: 6px;
+}
+.card:has(.study-lead) .chip {
+  padding: 4px 10px;
+  font-size: 13px;
+}
+.card:has(.study-lead) .chip.power small {
+  display: none;
+}
+.card:has(.study-lead) .custom-min {
+  width: 76px;
+  padding: 4px 8px;
+}
+.card:has(.study-lead) .table-hint,
+.card:has(.study-lead) .check {
+  font-size: 12px;
+}
+.card:has(.study-lead) .table-join {
+  padding: 8px 10px;
+}
+.card:has(.study-lead) .chip,
+.card:has(.study-lead) .custom-min {
+  min-height: 32px;
+}
+.card:has(.study-lead) .table-hint {
+  margin: 4px 0;
+  padding: 6px 8px;
+}
+
+/* Tabs (the town panel): short pages instead of one long scroll. */
+.tabbar {
+  display: flex;
+  gap: 4px;
+  border-bottom: var(--u) solid var(--plum);
+  margin: 4px 0 10px;
+}
+.tabbar button {
+  flex: 1;
+  min-height: 36px;
+  padding: 6px 10px;
+  font-family: var(--f-display);
+  font-size: 15px;
+  color: var(--muted);
+  background: var(--paper-3);
+  border: var(--u) solid var(--plum);
+  border-bottom: none;
+  box-shadow: none;
+  margin-bottom: 0;
+}
+.tabbar button.on {
+  color: var(--ink);
+  background: var(--paper);
+  transform: translateY(var(--u));
+}
+.tab-page {
+  min-height: 300px;
+}
+.tab-page > h3:first-child,
+.tab-page > .goal:first-child h3 {
+  margin-top: 0;
+}
+.card:has(.town-tabs) {
+  width: min(600px, calc(100vw - 24px));
+}
+
+/* ---------- the town's boards (Town Crier, Rally Board, Pin Wall): each its own look, nothing to scroll ---------- */
+.board {
+  position: relative;
+  width: min(920px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-direction: column;
+  padding: 34px 22px 16px;
+  border: 10px solid #8a5a3c;
+  box-shadow: inset 0 0 0 var(--u) #5e3a26, 0 0 0 var(--u) #3b2418, 0 10px 30px rgba(0, 0, 0, 0.4);
+  color: var(--ink);
+}
+.board-crier,
+.board-pinwall {
+  background: #c49a6c radial-gradient(rgba(94, 58, 38, 0.35) 1px, transparent 1.5px) 0 0 / 10px 10px;
+}
+.board-title {
+  position: absolute;
+  top: -22px;
+  left: 18px;
+  margin: 0;
+  padding: 6px 16px;
+  font-family: var(--f-display);
+  font-weight: 400;
+  font-size: 20px;
+  color: var(--paper);
+  background: var(--rose);
+  border: var(--u) solid var(--plum);
+  box-shadow: 0 var(--u) 0 var(--plum-d);
+}
+.board-empty {
+  background: var(--paper);
+  padding: 16px;
+}
+.board-grid {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 14px 18px;
+  align-items: start;
+  min-height: 0;
+}
+.pinned {
+  position: relative;
+  background: var(--paper);
+  padding: 12px 14px;
+  border: var(--u) solid var(--plum);
+  box-shadow: 0 var(--u) 0 var(--paper-3), 2px 4px 0 rgba(78, 50, 66, 0.25);
+}
+.pinned::before {
+  content: '';
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  border-radius: 50%;
+  background: var(--rose);
+  border: 2px solid var(--plum);
+}
+.pinned:nth-child(odd) {
+  transform: rotate(-0.6deg);
+}
+.pinned:nth-child(even) {
+  transform: rotate(0.5deg);
+}
+.pinned h3,
+.rally-col h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+.pinned p {
+  margin: 4px 0 0;
+}
+.big-num {
+  font-family: var(--f-display);
+  font-size: 34px;
+  line-height: 1.1;
+  margin: 0 0 6px !important;
+}
+.big-num span {
+  font-size: 18px;
+}
+.faces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.faces li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 11px;
+}
+.session-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.session-list li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  padding: 6px 0;
+  border-bottom: 2px dashed var(--paper-3);
+}
+.session-list li:last-child {
+  border-bottom: none;
+}
+.session-list li.now b {
+  color: var(--accent-d);
+}
+.hourglass {
+  grid-row: span 2;
+  font-size: 18px;
+}
+.session-text {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+}
+.session-btns {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  grid-column: 2;
+}
+.plan-btn {
+  margin-top: 6px;
+}
+.sessions-card .group-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sessions-card .group-form input {
+  flex-basis: 100%;
+}
+.sticky {
+  padding: 10px 12px;
+  border: 2px solid rgba(78, 50, 66, 0.4);
+  box-shadow: 2px 4px 0 rgba(78, 50, 66, 0.25);
+  font-size: 13px;
+  align-self: start;
+  max-width: 260px;
+}
+.sticky p {
+  margin: 0 0 4px;
+}
+.sticky small {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--muted);
+}
+.sticky.empty {
+  background: var(--paper-2);
+}
+.board-crier .board-grid > .sticky {
+  justify-self: start;
+}
+.board-foot {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+.board-foot kbd {
+  margin-left: 6px;
+  padding: 0 4px;
+  font-size: 11px;
+  border: 2px solid var(--plum);
+}
+.pin-form {
+  display: flex;
+  gap: 6px;
+  flex: 1;
+}
+.pin-form input {
+  flex: 1;
+}
+.pin-wall {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 16px;
+  padding: 6px;
+}
+/* The Rally Board: a green chalkboard of what's on now. */
+.board-rally {
+  background: #3d5a45;
+  color: #f3efe0;
+  border-color: #6b4a32;
+}
+.board-rally .board-title {
+  background: var(--gold);
+  color: var(--ink);
+}
+.rally-grid {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1fr;
+  gap: 18px;
+}
+.rally-col {
+  border: 2px dashed rgba(243, 239, 224, 0.4);
+  padding: 10px 12px;
+}
+.board-rally .small,
+.board-rally small,
+.board-rally .muted {
+  color: #d9e4d2;
+}
+.board-rally .session-list li {
+  border-bottom-color: rgba(243, 239, 224, 0.25);
+}
+.rally-people,
+.rally-next {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.rally-people li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.board-hint {
+  margin: 0 auto 0 0;
+  font-size: 13px;
+  color: #d9e4d2;
+}
+@media (max-width: 760px) {
+  .board {
+    padding: 30px 12px 12px;
+    border-width: 6px;
+    overflow: auto;
+  }
+  .board-grid,
+  .rally-grid {
+    grid-template-columns: 1fr;
+  }
+  .big-num {
+    font-size: 26px;
+  }
+}
+
+/* The town map fits the window: the picture sizes to the height left, the places list scrolls inside its own column
+   and its buttons stay in view. */
+.card.wide:has(.tmap) {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.tmap {
+  min-height: 0;
+  flex: 1;
+  align-items: stretch;
+}
+.tmap-pic {
+  width: min(100%, calc((100dvh - 190px) * 74 / 54));
+  align-self: start;
+}
+.tmap-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: calc(100dvh - 170px);
+}
+.tmap-side > ul,
+.tmap-side > ol,
+.tmap-side .tmap-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.tmap-actions {
+  flex: none;
+  padding-top: 8px;
+}

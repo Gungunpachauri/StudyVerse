@@ -31,6 +31,7 @@ type Panel = 'study' | 'journal' | 'look' | 'map' | 'shop' | 'town' | 'notices' 
 export function App() {
   useGroupReminders();
   const [panel, setPanel] = useState<Panel>(null);
+  const [board, setBoard] = useState<'crier' | 'rally' | 'pinwall'>('crier');
   const [scene, setScene] = useState<BusEvents['scene']>('island');
   // The Study Garden is part of the town: its sounds play while you are in it.
   const [inGarden, setInGarden] = useState(false);
@@ -52,7 +53,10 @@ export function App() {
     const offShop = bus.on('open-shop', () => setPanel('shop'));
     const offTown = bus.on('open-town', () => setPanel('town'));
     const offScene = bus.on('scene', setScene);
-    const offNotices = bus.on('open-notices', () => setPanel('notices'));
+    const offNotices = bus.on('open-notices', (k) => {
+      setBoard(k || 'crier');
+      setPanel('notices');
+    });
     const offCard = bus.on('open-library-card', () => setPanel('libcard'));
     const offMenu = bus.on('open-cafe-menu', () => setPanel('menu'));
     const offSign = bus.on('open-garden-sign', () => setPanel('gsign'));
@@ -155,7 +159,7 @@ export function App() {
       {panel === 'map' && (townsEnabled ? <TownMapPanel onClose={() => setPanel(null)} /> : <MapPanel onClose={() => setPanel(null)} />)}
       {panel === 'shop' && <ShopPanel onClose={() => setPanel(null)} />}
       {panel === 'town' && <TownPanel onClose={() => setPanel(null)} />}
-      {panel === 'notices' && <NoticePanel onClose={() => setPanel(null)} />}
+      {panel === 'notices' && <NoticePanel kind={board} onClose={() => setPanel(null)} />}
       {panel === 'libcard' && <LibraryCard onClose={() => setPanel(null)} />}
       {panel === 'menu' && <CafeMenu onClose={() => setPanel(null)} />}
       {panel === 'gsign' && <GardenSign onClose={() => setPanel(null)} />}

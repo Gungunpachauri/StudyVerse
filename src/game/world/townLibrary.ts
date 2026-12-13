@@ -70,9 +70,10 @@ export const deskName = (d: Desk) =>
   d.kind === 'quiet' ? `Carrel ${QUIET_Y.indexOf(d.seatY! - 29) + 1}` : d.kind === 'long' ? 'The long table' : d.kind === 'pair' ? `Table for two ${d.table === 't1' ? 'by the stacks' : 'by the desk'}` : 'Your desk';
 /** Where a shared table's one tag floats (the long table and each table for two). */
 export const TABLE_TAGS: Record<string, { x: number; y: number; name: string }> = {
-  t0: { x: LONG.x + 48, y: LONG.y - 14, name: 'Long table' },
-  t1: { x: PAIRS[0][1] + 24, y: PAIR_Y - 10, name: 'Table for two' },
-  t2: { x: PAIRS[1][1] + 24, y: PAIR_Y - 10, name: 'Table for two' },
+  // Under the tables (top edge here), so the tag never covers the people sitting at the far side.
+  t0: { x: LONG.x + 48, y: LONG.y + 62, name: 'Long table' },
+  t1: { x: PAIRS[0][1] + 24, y: PAIR_Y + 40, name: 'Table for two' },
+  t2: { x: PAIRS[1][1] + 24, y: PAIR_Y + 40, name: 'Table for two' },
 };
 
 /** The tables, their chairs and lamps: drawn by the library itself (not sat in through the furniture seats). */

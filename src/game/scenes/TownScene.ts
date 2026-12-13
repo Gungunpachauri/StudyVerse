@@ -6,7 +6,6 @@ import { gameStore } from '../../store/store';
 import { buildingHeight, CAFE_ART, HUB_ART, COTTAGE_ART, COTTAGE_STYLES, FENCE, LIBRARY_ART, TI, type BuildingSpec } from '../art/generate';
 import { seatAnim } from '../art/people';
 import { WorldScene, type Interactable } from './WorldScene';
-import { TownLife } from './townLife';
 import { buildCorners, type CornerApi } from './townCorners';
 import { buildHill, HILL_PX } from './townHill';
 import { buildTownGarden } from './townGarden';
@@ -93,7 +92,6 @@ export class TownScene extends WorldScene {
   private smokeTimer = 0;
   private petIt!: Interactable;
   private fountainImg!: Phaser.GameObjects.Image;
-  private life!: TownLife;
   private corners: { its: Interactable[]; update: (dt: number) => void } | null = null;
   private shore: { its: Interactable[]; update: (dt: number) => void } | null = null;
   private hill: { its: Interactable[]; update: (dt: number) => void } | null = null;
@@ -325,7 +323,6 @@ export class TownScene extends WorldScene {
     this.physics.add.collider(this.player, this.solids);
 
     this.addLights();
-    this.life = new TownLife(this, map);
     this.petIt = { x: 0, y: 0, r: 16, label: 'Pet Pip', act: () => this.petPip(), when: () => !this.pipAway };
     this.baseIts = [
       ...TOWN_BENCHES.map((b, i) => ({ x: b.x * TILE + 16, y: b.sea ? b.y * TILE - 4 : (b.y + 1) * TILE + 6, r: 20, label: 'Sit on the bench', seat: true, act: () => this.sitOnBench(i) })),
@@ -338,7 +335,7 @@ export class TownScene extends WorldScene {
         act: () => this.picnic(pc),
       })),
       { x: (FOUNTAIN.x + 1) * TILE, y: (FOUNTAIN.y + 2) * TILE + 6, r: 24, label: 'Look at the Wellspring', act: () => this.fountain() },
-      { x: NOTICEBOARD.x * TILE + 8, y: (NOTICEBOARD.y + 1) * TILE + 8, r: 20, label: 'Read the Town Crier', act: () => bus.emit('open-notices') },
+      { x: NOTICEBOARD.x * TILE + 8, y: (NOTICEBOARD.y + 1) * TILE + 8, r: 20, label: 'Read the Town Crier', act: () => bus.emit('open-notices', 'crier') },
       ...(this.corners?.its ?? []),
       ...(this.shore?.its ?? []),
       ...(this.hill?.its ?? []),
@@ -631,14 +628,16 @@ export class TownScene extends WorldScene {
   private sitOnBench(i: number) {
     const b = TOWN_BENCHES[i];
     const x = b.x * TILE + 16;
-    const left = someoneSittingAt('island', x - 7, b.y * TILE + 12, 4, 8);
-    const right = someoneSittingAt('island', x + 7, b.y * TILE + 12, 4, 8);
-    const middle = someoneSittingAt('island', x, b.y * TILE + 12, 4, 8);
+    // Two to a bench, each on a half: take the free one.
+    const here = this.sceneName();
+    const left = someoneSittingAt(here, x - 8, b.y * TILE + 12, 5, 8);
+    const right = someoneSittingAt(here, x + 8, b.y * TILE + 12, 5, 8);
+    const middle = someoneSittingAt(here, x, b.y * TILE + 12, 3, 8);
     if ((left && right) || (middle && (left || right))) {
       bus.emit('toast', 'This bench is full. Try the other one.');
       return;
     }
-    const side = left || middle ? 7 : right ? -7 : 0;
+    const side = left || middle ? 8 : -8;
     this.seat = i;
     this.sitting = true;
     const body = this.player.body as Phaser.Physics.Arcade.Body;
@@ -851,7 +850,6 @@ export class TownScene extends WorldScene {
       this.leg = this.route.shift()!;
       this.walkTowards(this.leg.x, this.leg.y);
     }
-    this.life?.update(dt, this.phase === 'night');
     this.corners?.update(dt);
     this.shore?.update(dt);
     this.hill?.update(dt);

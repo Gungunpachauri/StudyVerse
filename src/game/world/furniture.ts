@@ -54,8 +54,8 @@ export interface SeatSpot {
 /** Furniture you can sit on (or lie in): the pose, and one spot per person. */
 export const SEATS: Partial<Record<RoomItem, { pose: SeatPose; spots: SeatSpot[]; label: string; cover?: number; from?: SeatSpot }>> = {
   // Side sofas in the living room: sofaL has its back on the left, so you sit facing right.
-  sofaL: { pose: 'sofaR', label: 'Sit on the sofa', spots: [{ dx: 16, dy: 30 }, { dx: 16, dy: 46 }] },
-  sofaR: { pose: 'sofaL', label: 'Sit on the sofa', spots: [{ dx: 15, dy: 30 }, { dx: 15, dy: 46 }] },
+  sofaL: { pose: 'sofaR', label: 'Sit on the sofa', spots: [{ dx: 16, dy: 24 }, { dx: 16, dy: 47 }] },
+  sofaR: { pose: 'sofaL', label: 'Sit on the sofa', spots: [{ dx: 15, dy: 24 }, { dx: 15, dy: 47 }] },
   // Front-facing seats: rows from `cover` down (the seat front and arms) are drawn again over the sitter.
   sofa: { pose: 'front', label: 'Sit on the sofa', cover: 23, spots: [{ dx: 15, dy: 25 }, { dx: 33, dy: 25 }] },
   sofaGrey: { pose: 'front', label: 'Sit on the sofa', cover: 23, spots: [{ dx: 15, dy: 25 }, { dx: 33, dy: 25 }] },
@@ -70,8 +70,8 @@ export const SEATS: Partial<Record<RoomItem, { pose: SeatPose; spots: SeatSpot[]
   chairLeft: { pose: 'chairL', label: 'Sit at the table', spots: [{ dx: 3, dy: 26 }] },
   // The top chair at a table is reached from behind (`from`, where you stand to sit and to get up).
   chairDown: { pose: 'front', label: 'Sit at the table', spots: [{ dx: 8, dy: 22 }], from: { dx: 8, dy: -2 } },
-  roseSofaL: { pose: 'sofaR', label: 'Sit on the sofa', spots: [{ dx: 16, dy: 30 }, { dx: 16, dy: 46 }] },
-  roseSofaR: { pose: 'sofaL', label: 'Sit on the sofa', spots: [{ dx: 15, dy: 30 }, { dx: 15, dy: 46 }] },
+  roseSofaL: { pose: 'sofaR', label: 'Sit on the sofa', spots: [{ dx: 16, dy: 24 }, { dx: 16, dy: 47 }] },
+  roseSofaR: { pose: 'sofaL', label: 'Sit on the sofa', spots: [{ dx: 15, dy: 24 }, { dx: 15, dy: 47 }] },
   roseChairRight: { pose: 'chairR', label: 'Sit at the table', spots: [{ dx: 13, dy: 26 }] },
   roseChairLeft: { pose: 'chairL', label: 'Sit at the table', spots: [{ dx: 3, dy: 26 }] },
   roseChairDown: { pose: 'front', label: 'Sit at the table', spots: [{ dx: 8, dy: 22 }], from: { dx: 8, dy: -2 } },

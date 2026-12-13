@@ -846,6 +846,12 @@ export function setDesk(desk: number | null) {
   live.setState({ desk });
 }
 
+/** The shared timer of the house I'm in (mine or one I'm visiting), if I'm in one: everyone inside can join it. */
+export function houseTable(): string | null {
+  const place = live.getState().place;
+  return place?.startsWith('house-') ? `h${place.slice(6)}` : null;
+}
+
 /** Start a table's shared timer, unless one is already running there. */
 export function startTable(table: string, endsAt: number) {
   if (!ctx || !db || tableRunning(live.getState().tables[table])) return;

@@ -27,7 +27,7 @@ import {
 async function copyLink(link: string | null, what: string) {
   if (!link) return;
   await navigator.clipboard.writeText(link).catch(() => prompt(`Copy this link and send it:`, link));
-  bus.emit('toast', `${what} copied. Send it to them on WhatsApp or anywhere.`);
+  bus.emit('toast', `${what} copied! Send it to them on WhatsApp or anywhere.`);
 }
 
 /** Runs an action, showing a short message if it fails. */
@@ -85,7 +85,11 @@ function NoTown({ removed }: { removed: boolean }) {
       {removed && <p className="lead">You are no longer in your old town.</p>}
       {invite ? (
         <>
-          <p className="lead">{invite.house ? 'You have been invited to live in a house in a town.' : 'You have been invited to a town. Join it to get a house of your own next to your friends.'}</p>
+          <p className="lead">
+            {invite.house
+              ? 'You have been invited to live in a house in a town.'
+              : 'You have been invited to a town. Join it to get a house of your own next to your friends.'}
+          </p>
           <div className="actions">
             <button
               className="primary"
@@ -209,6 +213,7 @@ function InTown({ onClose }: { onClose: () => void }) {
   const house = myHousehold(s)!;
   const isOwner = s.info?.owner === s.me?.uid;
   const { busy, run } = useAction();
+  const [tab, setTab] = useState<'home' | 'invite' | 'town' | 'owner'>('home');
   const nameOf = (uid: string) => s.members.find((m) => m.uid === uid)?.name ?? 'Someone';
   const houses = Object.entries(s.plots)
     .map(([plot, hh]) => ({ plot, h: s.households[hh] }))
@@ -216,105 +221,148 @@ function InTown({ onClose }: { onClose: () => void }) {
     .sort((a, b) => Number(a.plot) - Number(b.plot));
   const homeless = s.members.filter((m) => !m.household);
 
+  const ownerName = s.info?.owner ? (isOwner ? 'you' : nameOf(s.info.owner)) : null;
+  const housemates = house.members.filter((u) => u !== me.uid).map(nameOf);
+  const tabs = [['home', 'Home'], ['invite', 'Invite'], ['town', 'Town'], ...(isOwner ? [['owner', 'Owner']] : [])] as const;
+
   return (
-    <>
+    <div className="town-tabs">
       <p className="lead">
-        {s.members.length} {s.members.length === 1 ? 'person' : 'people'} in {houses.length} {houses.length === 1 ? 'house' : 'houses'}.
-        {isOwner ? ' You started this town.' : ''}
+        {s.members.length} {s.members.length === 1 ? 'person' : 'people'} · {houses.length} {houses.length === 1 ? 'house' : 'houses'}
+        {ownerName ? ` · Owner: ${ownerName}` : ''}
       </p>
-
-      <h3>Your house</h3>
-      <p className="small">
-        <b>{house.name}</b> on plot {house.plot}, with {house.members.map((u) => (u === me.uid ? 'you' : nameOf(u))).join(', ')}.
-      </p>
-      <div className="actions">
-        <button
-          className="primary"
-          onClick={() => {
-            onClose();
-            bus.emit('go-home');
-          }}
-        >
-          Go to my house
-        </button>
-        <button onClick={() => copyLink(inviteLinkFor(true), 'House invite link')}>Invite someone to live here</button>
-        <button onClick={() => copyLink(inviteLinkFor(false), 'Town invite link')}>Invite a neighbour</button>
+      <div className="tabbar" role="tablist">
+        {tabs.map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id as typeof tab)}>
+            {label}
+          </button>
+        ))}
       </div>
-      <p className="hint">The house link lets them move in with you; the neighbour link lets them join the town and start their own house.</p>
+      <div className="tab-page" role="tabpanel">
+        {tab === 'home' && (
+          <>
+            <h3>Your house</h3>
+            <p className="small">
+              <b>{house.name}</b>, plot {house.plot}. Lives here: you{housemates.length ? ` and ${housemates.join(', ')}` : ''}.
+            </p>
+            <div className="actions">
+              <button
+                className="primary"
+                onClick={() => {
+                  onClose();
+                  bus.emit('go-home');
+                }}
+              >
+                Go to my house
+              </button>
+            </div>
 
-      <GoalBar />
-
-      <h3>Houses</h3>
-      <ul className="town-list">
-        {houses.map(({ plot, h }) => (
-          <li key={plot}>
-            <b>Plot {plot}</b> {h!.name}: <span className="muted">{h!.members.map(nameOf).join(', ') || 'empty'}</span>
-          </li>
-        ))}
-        {homeless.map((m) => (
-          <li key={m.uid} className="muted">
-            {m.name} has not picked a house yet
-          </li>
-        ))}
-      </ul>
-
-      <PeopleList />
-
-      {isOwner && (
-        <>
-          <h3>Owner tools</h3>
-          <div className="actions">
-            <button
-              disabled={busy}
-              onClick={() =>
-                confirm('Make a new town invite link? Old links stop working; everyone already here stays.') &&
-                run(async () => {
-                  await resetTownInvite();
-                  bus.emit('toast', 'New town invite link made. Old links no longer work.');
-                })
-              }
-            >
-              New town invite link
-            </button>
-          </div>
-          <ul className="town-list">
-            {s.members
-              .filter((m) => m.uid !== me.uid)
-              .map((m) => (
-                <li key={m.uid}>
-                  {m.name}{' '}
-                  <button
-                    className="ghost small"
-                    disabled={busy}
-                    onClick={() => confirm(`Remove ${m.name} from the town? They lose access and cannot rejoin with the invite link.`) && run(() => removeMember(m.uid))}
-                  >
-                    Remove
-                  </button>
+            <h3>House settings</h3>
+            <div className="town-rows">
+              <button
+                disabled={busy}
+                onClick={() =>
+                  confirm('Replace the house invite link? The old house link stops working.') &&
+                  run(async () => {
+                    await resetHouseInvite();
+                    bus.emit('toast', 'Done. The old house link no longer works.');
+                  })
+                }
+              >
+                Replace the house invite link
+              </button>
+              <p className="hint">The old house link stops working. Nobody has to move out.</p>
+              <button
+                className="danger"
+                disabled={busy}
+                onClick={() =>
+                  confirm(`Move out of ${house.name}? You'll need to start or join another house. ${house.name} stays for the others.`) &&
+                  run(() => leaveHousehold())
+                }
+              >
+                Move out of {house.name}
+              </button>
+              <p className="hint">Only if you're moving to another house.</p>
+            </div>
+          </>
+        )}
+        {tab === 'invite' && (
+          <>
+            <div className="town-rows">
+              <button onClick={() => copyLink(inviteLinkFor(true), 'Link')}>Invite your partner or housemate</button>
+              <p className="hint">They move into {house.name} with you.</p>
+              <button onClick={() => copyLink(inviteLinkFor(false), 'Link')}>Invite a friend</button>
+              <p className="hint">They join the town and get a house of their own.</p>
+            </div>
+          </>
+        )}
+        {tab === 'town' && (
+          <>
+            <GoalBar />
+            <h3>Houses</h3>
+            <ul className="town-list">
+              {houses.map(({ plot, h }) => (
+                <li key={plot}>
+                  <b>
+                    Plot {plot} · {h!.name}:
+                  </b>{' '}
+                  <span className="muted">{h!.members.map((u) => (u === me.uid ? 'you' : nameOf(u))).join(', ') || 'empty'}</span>
                 </li>
               ))}
-          </ul>
-        </>
-      )}
+              {homeless.map((m) => (
+                <li key={m.uid} className="muted">
+                  {m.name}: no house yet
+                </li>
+              ))}
+            </ul>
 
-      <h3>Your house settings</h3>
-      <div className="actions">
-        <button
-          className="ghost"
-          disabled={busy}
-          onClick={() =>
-            confirm('Make a new house invite link? Old house links stop working.') &&
-            run(async () => {
-              await resetHouseInvite();
-              bus.emit('toast', 'New house invite link made.');
-            })
-          }
-        >
-          New house invite link
-        </button>
-        <button className="ghost" disabled={busy} onClick={() => confirm(`Leave "${house.name}"? The house stays for the others.`) && run(() => leaveHousehold())}>
-          Leave this house
-        </button>
+            <PeopleList />
+          </>
+        )}
+        {tab === 'owner' && (
+          <>
+            <p className="hint">Only you see this tab, because you started this town.</p>
+            <div className="town-rows">
+              <button
+                disabled={busy}
+                onClick={() =>
+                  confirm('Replace the town invite link? The old link stops working. Everyone already in the town stays.') &&
+                  run(async () => {
+                    await resetTownInvite();
+                    bus.emit('toast', 'Done. The old town link no longer works.');
+                  })
+                }
+              >
+                Replace the town invite link
+              </button>
+              <p className="hint">Use this if a link reached the wrong person. The old link stops working.</p>
+            </div>
+            {s.members.length > 1 && (
+              <>
+                <p className="small">Remove someone from the town (they lose access and can't come back with the old link):</p>
+                <ul className="town-list">
+                  {s.members
+                    .filter((m) => m.uid !== me.uid)
+                    .map((m) => (
+                      <li key={m.uid}>
+                        {m.name}{' '}
+                        <button
+                          className="ghost small"
+                          disabled={busy}
+                          onClick={() =>
+                            confirm(`Remove ${m.name} from the town? They lose access and can't rejoin with the invite link.`) && run(() => removeMember(m.uid))
+                          }
+                        >
+                          Remove
+                        </button>
+                      </li>
+                    ))}
+                </ul>
+              </>
+            )}
+          </>
+        )}
       </div>
-    </>
+    </div>
   );
 }

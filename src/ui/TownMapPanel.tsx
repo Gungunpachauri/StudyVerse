@@ -212,7 +212,7 @@ const CORNER_LABELS: [string, number, number][] = [
 const PLACES = [
   { id: 'library', n: 1, name: 'Inkwell Library', door: TOWN_LIBRARY_DOOR, rect: TOWN_LIBRARY, seats: TOWN_DESKS.length },
   { id: 'hub', n: 2, name: 'Brightdesk Hall (study hub)', door: HUB_DOOR, rect: HUB, seats: HUB_SEATS },
-  { id: 'cafe', n: 3, name: "Bea's Honeypot Café", door: CAFE_DOOR, rect: CAFE, seats: CAFE_SEATS },
+  { id: 'cafe', n: 3, name: 'Honeypot Café', door: CAFE_DOOR, rect: CAFE, seats: CAFE_SEATS },
   { id: 'garden', n: 4, name: 'Study Garden', door: GARDEN_GATE, rect: { x: GARDEN_AREA.x + 2, y: GARDEN_AREA.y + 2, w: 16, h: 9 }, seats: GARDEN_SEAT_COUNT },
 ] as const;
 type PlaceId = (typeof PLACES)[number]['id'] | 'house';
@@ -280,7 +280,7 @@ export function TownMapPanel({ onClose }: { onClose: () => void }) {
           ? `${next ? (groupNow(next) ? `Group session on now` : `Group session at ${hourText(next.at)}`) : st ? `${st} studying` : here.length ? `${here.length} here` : 'Nobody yet'} · ${Math.max(0, pl.seats - here.length)} seats free`
           : pl.id === 'garden'
             ? `${st ? `${st} studying` : here.length ? `${here.length} here` : 'Quiet now'} · ${here.length >= pl.seats ? 'seats full: the grass is free' : `${pl.seats - here.length} seats free`} · outdoors`
-            : `${here.length ? `${here.length} chatting` : 'Nobody yet'} · Bea is in`;
+            : `${here.length ? `${here.length} chatting` : 'Nobody yet'}`;
     return { id: pl.id as PlaceId, name: pl.name, line, fill: here.length / pl.seats, status: st ? 'focus' : here.length ? 'free' : 'quiet', door: pl.door };
   });
   if (homePlot && mine) {

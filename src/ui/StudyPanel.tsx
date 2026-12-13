@@ -7,7 +7,7 @@ import { sound } from './sound';
 import { useStore } from 'zustand';
 import { TIME_SCALE } from '../config';
 import { townsEnabled } from '../net/town';
-import { ARBOUR_TABLE, firstName, groupEnd, groupNow, isCampfire, live, tableRunning } from '../net/townLive';
+import { ARBOUR_TABLE, firstName, groupEnd, groupNow, houseTable, isCampfire, live, startTable, tableRunning } from '../net/townLive';
 import { CAMPFIRE_PX, ISLET_TABLE } from '../game/world/townMap';
 import { onIslet } from '../game/scenes/townShore';
 import { gardenSeatAt, peerInGarden } from '../game/world/gardenMap';
@@ -101,7 +101,9 @@ export function StudyPanel({ onClose, where = 'library' }: { onClose: () => void
   const fireTimer = fire ? { by: fire.by, name: fire.name, startedAt: fire.at, endsAt: groupEnd(fire) } : undefined;
   // The Islet's blanket: two seats on one timer, like a library table.
   const islet = useStore(live, (s) => s.islet) && townsEnabled && where === 'island';
-  const table = seat ? tables[seat.table] : arbour ? tables[ARBOUR_TABLE] : fire ? fireTimer : islet ? tables[ISLET_TABLE] : undefined;
+  // At home (or visiting a house): the house has one shared timer, so housemates can study together.
+  const homeTable = townsEnabled && (where === 'house' || where === 'visit') ? houseTable() : null;
+  const table = seat ? tables[seat.table] : arbour ? tables[ARBOUR_TABLE] : fire ? fireTimer : islet ? tables[ISLET_TABLE] : homeTable ? tables[homeTable] : undefined;
   // Who is at the table I'm about to sit at (for the join card).
   const seatMates = seat
     ? peerList.filter((p) => p.pose?.sitting && p.pose.scene === 'library' && TOWN_DESKS.some((d) => d.table === seat.table && Math.abs(p.pose!.x - d.x) < 8 && Math.abs(p.pose!.y - chairY(d)) < 6))
@@ -111,22 +113,27 @@ export function StudyPanel({ onClose, where = 'library' }: { onClose: () => void
         ? peerList.filter((p) => p.pose?.sitting && p.pose.scene === 'island' && onIslet(p.pose.x, p.pose.y))
       : fire
         ? peerList.filter((p) => p.pose?.sitting && p.pose.scene === 'island' && Math.hypot((p.pose.x - CAMPFIRE_PX.x) / 46, (p.pose.y - CAMPFIRE_PX.y) / 26) < 1.3)
-        : [];
+        : homeTable
+          ? peerList.filter((p) => statusOf(p) === 'focus')
+          : [];
   const groups = useStore(live, (s) => s.groups);
   const groupOn = seat?.kind === 'long' ? groups.find((g) => !isCampfire(g) && groupNow(g)) : undefined;
-  const tableLeft = table && tableRunning(table) ? Math.floor(((table.endsAt - Date.now()) * TIME_SCALE) / 60000) : 0;
+  // Rounded up, so a timer with under a minute left can still be joined.
+  const tableLeft = table && tableRunning(table) ? Math.ceil(((table.endsAt - Date.now()) * TIME_SCALE) / 60000) : 0;
 
   const start = (fixed?: number) => {
     const len = Math.min(180, Math.max(1, Math.round(fixed ?? minutes)));
     Object.assign(last, { subjectId, topicId: validTopic, mode, minutes: len, power });
     sound.start();
     game().startSession({ subjectId, topicId: validTopic, mode, power, plannedMin: len });
+    // At home the first one to start sets the house timer; whoever starts next can join it.
+    if (homeTable) startTable(homeTable, Date.now() + (len * 60000) / TIME_SCALE);
     onClose();
   };
 
   return (
     <Modal title={townsEnabled ? (seat ? SEAT_TITLES[seat.kind ?? 'pair'] : fire ? 'Study round the campfire' : islet ? 'Study on the Islet' : TITLES[where]) : 'The study desk'} onClose={onClose}>
-      <p className="lead">What are you focusing on? Everything here is optional except the length.</p>
+      <p className="lead study-lead">Pick a length and start. Everything else is optional.</p>
       {townsEnabled && where === 'library' && tableLeft < 1 && (
         <p className="small table-hint">
           {seat?.kind === 'quiet' ? (
@@ -156,7 +163,9 @@ export function StudyPanel({ onClose, where = 'library' }: { onClose: () => void
             ? arbour
               ? 'The arbour table shares one timer: whoever sits down next joins it, and you all finish together. '
               : 'You will study at the seat you are near (or at the library if none is close). '
-            : 'You will study at your seat (or the nearest free one). '}
+            : homeTable
+              ? 'Studying at home: anyone else in the house can join your timer, and you finish together. '
+              : 'You will study at your seat (or the nearest free one). '}
           {!arbour && 'Want company? Library tables and the garden arbour share one timer, so everyone there finishes together.'}
         </p>
       )}
@@ -191,6 +200,35 @@ export function StudyPanel({ onClose, where = 'library' }: { onClose: () => void
           </div>
         </div>
       )}
+
+      <p className="field-label">Length</p>
+      <div className="chips">
+        {LENGTHS.map((l) => (
+          <button
+            key={l}
+            className="chip"
+            aria-pressed={!custom && minutes === l}
+            onClick={() => {
+              setMinutes(l);
+              setCustom('');
+            }}
+          >
+            {l} min
+          </button>
+        ))}
+        <input
+          className="custom-min"
+          inputMode="numeric"
+          aria-label="Custom length in minutes"
+          placeholder="Custom"
+          value={custom}
+          onChange={(e) => {
+            const v = e.target.value.replace(/\D/g, '').slice(0, 3);
+            setCustom(v);
+            if (v) setMinutes(Number(v));
+          }}
+        />
+      </div>
 
       <p className="field-label">Subject</p>
       {!adding ? (
@@ -241,7 +279,7 @@ export function StudyPanel({ onClose, where = 'library' }: { onClose: () => void
       )}
 
       <p className="field-label">
-        Mode <span className="muted">(optional label)</span>
+        Mode <span className="muted">(optional)</span>
       </p>
       <div className="chips">
         <button className="chip" aria-pressed={mode === null} onClick={() => setMode(null)}>
@@ -267,42 +305,24 @@ export function StudyPanel({ onClose, where = 'library' }: { onClose: () => void
         ))}
       </div>
 
-      <p className="field-label">Length</p>
-      <div className="chips">
-        {LENGTHS.map((l) => (
-          <button
-            key={l}
-            className="chip"
-            aria-pressed={!custom && minutes === l}
-            onClick={() => {
-              setMinutes(l);
-              setCustom('');
-            }}
-          >
-            {l} min
-          </button>
-        ))}
-        <input
-          className="custom-min"
-          inputMode="numeric"
-          aria-label="Custom length in minutes"
-          placeholder="Custom"
-          value={custom}
-          onChange={(e) => {
-            const v = e.target.value.replace(/\D/g, '').slice(0, 3);
-            setCustom(v);
-            if (v) setMinutes(Number(v));
-          }}
-        />
-      </div>
-
-      <p className="field-label">Your focus powers</p>
+      <p className="field-label">Focus power</p>
       <div className="chips powers">
-        <button className="chip power" aria-pressed={power === 'explore'} disabled={mistDone} onClick={() => setPower('explore')}>
+        <button
+          className="chip power"
+          aria-pressed={power === 'explore'}
+          disabled={mistDone}
+          title={mistDone ? 'All the mist is cleared for now' : 'Pip scouts new land while you focus'}
+          onClick={() => setPower('explore')}
+        >
           Explore the mist
           <small>{mistDone ? 'All the mist is cleared for now' : 'Pip scouts new land while you focus'}</small>
         </button>
-        <button className="chip power" aria-pressed={power === 'grow'} onClick={() => setPower('grow')}>
+        <button
+          className="chip power"
+          aria-pressed={power === 'grow'}
+          title={anyPlanted ? 'Each planted plot grows a stage' : 'Plant a seed in the garden first'}
+          onClick={() => setPower('grow')}
+        >
           Grow the garden
           <small>{anyPlanted ? 'Each planted plot grows a stage' : 'Plant a seed in the garden first'}</small>
         </button>
@@ -317,7 +337,7 @@ export function StudyPanel({ onClose, where = 'library' }: { onClose: () => void
             localStorage.setItem(REMIND_KEY, e.target.checked ? '1' : '0');
           }}
         />
-        Break reminder: a break timer starts by itself when the session ends
+        Start a break timer when it ends
       </label>
       {buddy && (
         <p className="together-line">

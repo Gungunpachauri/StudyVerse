@@ -9,7 +9,6 @@ import { CAFE_ROOM } from '../art/generate';
 import { placeFurniture, ON_WALL, RUG, type Piece } from '../world/furniture';
 import { OUTDOORS } from './outdoors';
 import { nameBoard } from '../world/signs';
-import { ensurePerson, personAnim, PERSON_SCALE } from '../art/people';
 
 const { cols, rows, windows } = CAFE_ROOM;
 const W = cols * TILE;
@@ -117,15 +116,11 @@ export class CafeScene extends WorldScene {
     this.addLight(261, 16, 50, 0.4);
     this.addLight(160, 40, 60, 0.35);
 
-    // Bea the barista behind the counter (the same kind of character as everyone else).
-    const bea = this.add.sprite(160, 54, '__DEFAULT').setOrigin(0.5, 1).setScale(PERSON_SCALE).setDepth(54);
-    ensurePerson(this.game, { base: 'amelia', hair: 'ginger', top: 'pink' })
-      .then((key) => bea.active && bea.setTexture(key, 0).play(personAnim(key, 'idle', 'down')))
-      .catch(() => {});
+    // Nobody stands behind the counter: everyone in town is a real player. The counter itself takes orders.
 
     this.petIt = { x: 0, y: 0, r: 16, label: 'Pet Pip', act: () => this.petPip(), when: () => !this.pipAway };
     this.interactables = [
-      { x: 156, y: 84, r: 24, label: 'Order at the Kettle (talk to Bea)', act: () => this.order() },
+      { x: 156, y: 84, r: 24, label: 'Order at the counter', act: () => this.order() },
       ...this.seatsFor(FURNITURE),
     ];
 

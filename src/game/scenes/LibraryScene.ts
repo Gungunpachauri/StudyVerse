@@ -11,7 +11,6 @@ import { activeMinutes } from '../../logic/time';
 import { LIBRARY_ROOM, TOWN_LIBRARY_ROOM, type RoomSpec } from '../art/generate';
 import { placeFurniture, ON_WALL, RUG, type Piece } from '../world/furniture';
 import { chairY, deskName, FRONT_DESK, LONG_RUG, sharedTable, STACKS, standY, TABLE_TAGS, TOWN_DESKS, TOWN_LAMPS, TOWN_LIBRARY_FURNITURE, TOWN_TABLE_ART, type Desk } from '../world/townLibrary';
-import { ensurePerson, personAnim, PERSON_SCALE } from '../art/people';
 import type { Peer } from '../../net/peers';
 import { townsEnabled } from '../../net/town';
 import { live, setDesk, startTable, tableRunning } from '../../net/townLive';
@@ -186,16 +185,11 @@ export class LibraryScene extends WorldScene {
   private globeTween?: Phaser.Tweens.Tween;
   private libTimer = 0;
 
-  /** The town library's own things: the librarian, the stacks, the globe and one tag per shared table. */
+  /** The town library's own things: the front desk, the stacks, the globe and one tag per shared table. */
   private setupTownLibrary() {
-    // The librarian behind the front desk (the same kind of character as everyone else).
-    const look = { base: 'adam', hair: 'grey', top: 'green' } as const;
-    const sprite = this.add.sprite(FRONT_DESK.x + 32, FRONT_DESK.y + 10, '__DEFAULT').setOrigin(0.5, 1).setScale(PERSON_SCALE).setDepth(FRONT_DESK.y + 10);
-    ensurePerson(this.game, look)
-      .then((key) => sprite.active && sprite.setTexture(key, 0).play(personAnim(key, 'idle', 'down')))
-      .catch(() => {});
+    // Nobody staffs the front desk: everyone in town is a real player. The desk itself has your library card.
     this.interactables.push(
-      { x: FRONT_DESK.x + 32, y: FRONT_DESK.y + 34, r: 22, label: 'Talk to the librarian (your library card)', act: () => bus.emit('open-library-card') },
+      { x: FRONT_DESK.x + 32, y: FRONT_DESK.y + 34, r: 22, label: 'Your library card (front desk)', act: () => bus.emit('open-library-card') },
       { x: STACKS.x + STACKS.w / 2, y: STACKS.y + 42, r: 30, label: 'Browse the stacks (your study journal)', act: () => bus.emit('open-journal') },
     );
     this.globe = this.children.list.find((o): o is Phaser.GameObjects.Image => o instanceof Phaser.GameObjects.Image && o.frame.name === 'lzGlobe');
@@ -207,7 +201,7 @@ export class LibraryScene extends WorldScene {
         this.add
           .text(t.x, t.y, '', { fontFamily: 'Pixelify Sans, sans-serif', fontSize: '6px', color: '#231520', backgroundColor: '#eae178' })
           .setPadding(2, 1, 2, 1)
-          .setOrigin(0.5, 1)
+          .setOrigin(0.5, 0)
           .setResolution(4)
           .setDepth(8500)
           .setVisible(false),

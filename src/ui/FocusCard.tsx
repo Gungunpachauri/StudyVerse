@@ -68,55 +68,60 @@ export function FocusCard() {
 
   return (
     <>
-      <div className="focus-card lantern" role="timer" aria-live="off">
-        <p className="focus-label">
-          <span className="subj" style={{ background: subject?.color ?? 'var(--gold)' }} />
-          {label}
-          {focusing > 0 && <span className="focus-with"> · with {focusing}</span>}
-        </p>
-        <div className="focus-time num">{formatClock(remainingSec)}</div>
+      <div className="focus-card lantern slim" role="timer" aria-live="off">
+        <div className="fc-row">
+          <div className="focus-time num">{formatClock(remainingSec)}</div>
+          <div className="fc-text">
+            <p className="focus-label">
+              <span className="subj" style={{ background: subject?.color ?? 'var(--gold)' }} />
+              <span className="fc-ellipsis">{label}</span>
+              {focusing > 0 && <span className="focus-with"> · with {focusing}</span>}
+            </p>
+            <p className="focus-power">
+              {paused ? 'Paused (paused time does not count)' : active.power === 'explore' ? 'Pip is scouting the mist…' : 'Your garden is growing…'}
+              {active.together && ' · together +25%'}
+              {treat && ` · ${menuItem(treat)?.name.toLowerCase()} on your desk`}
+            </p>
+          </div>
+          {!confirmEnd && (
+            <div className="fc-actions">
+              {paused ? (
+                <button className="primary small" onClick={() => game().resume()}>
+                  Resume
+                </button>
+              ) : (
+                <button className="small" onClick={() => game().pause()}>
+                  Pause
+                </button>
+              )}
+              <button className="danger small" onClick={() => setConfirmEnd(true)}>
+                End
+              </button>
+            </div>
+          )}
+        </div>
         <span className="bar lantern-bar">
           <i style={{ width: `${Math.min(100, (done / active.plannedMin) * 100)}%` }} />
         </span>
-        <p className="focus-power">
-          {paused ? 'Paused. Paused time does not count.' : active.power === 'explore' ? 'Pip is scouting the mist…' : 'Your garden is growing…'}
-          {active.together && ' · together bonus +25%'}
-          {treat && ` · ${menuItem(treat)?.name.toLowerCase()} on your desk`}
-        </p>
-        {!confirmEnd ? (
-          <div className="actions center">
-            {paused ? (
-              <button className="primary" onClick={() => game().resume()}>
-                Resume
-              </button>
-            ) : (
-              <button onClick={() => game().pause()}>Pause</button>
-            )}
-            <button className="danger" onClick={() => setConfirmEnd(true)}>
-              End
-            </button>
-          </div>
-        ) : (
-          <div className="confirm">
+        {confirmEnd && (
+          <div className="fc-confirm">
             <p>
               {kept >= REWARD.minRewardMin
-                ? `End now? You keep rewards for ${kept} minutes; only the focus power waits for a full session.`
-                : `End now? Sessions under ${REWARD.minRewardMin} minutes give no rewards.`}
+                ? `End now? You keep rewards for ${kept} min; the focus power waits for a full session.`
+                : `End now? Under ${REWARD.minRewardMin} minutes gives no rewards.`}
             </p>
-            <div className="actions center">
-              <button
-                className="danger"
-                onClick={() => {
-                  sound.soft();
-                  game().finishSession(false);
-                }}
-              >
-                End
-              </button>
-              <button className="primary" onClick={() => setConfirmEnd(false)}>
-                Keep going
-              </button>
-            </div>
+            <button
+              className="danger small"
+              onClick={() => {
+                sound.soft();
+                game().finishSession(false);
+              }}
+            >
+              End
+            </button>
+            <button className="primary small" onClick={() => setConfirmEnd(false)}>
+              Keep going
+            </button>
           </div>
         )}
       </div>
@@ -126,7 +131,7 @@ export function FocusCard() {
             const st = statusOf(p, now);
             return (
               <div key={p.uid} className={`mate st-${st}`}>
-                <Face look={p.look} size={32} />
+                <Face look={p.look} size={22} />
                 <span>
                   <b>{p.name.split(' ')[0]}</b>
                   <small>{st === 'focus' ? (p.pose?.subj ?? 'focusing') : st === 'break' ? 'short break' : 'just sitting'}</small>

@@ -52,95 +52,308 @@ export function GoalBar() {
   const pct = Math.min(100, (g.done / g.target) * 100);
   return (
     <div className="goal">
+      <h3>This week in town</h3>
       <p className="small">
-        <b>Town goal:</b> {hm(g.done)} of {hm(g.target)} of focus this week. {g.done >= g.target ? 'The fountain is flowing!' : 'The fountain flows when the town gets there together.'}
+        <b>{hm(g.done)}</b> of {hm(g.target)} studied together.{' '}
+        {g.done >= g.target ? 'You did it: the fountain in the square is flowing!' : `At ${hm(g.target)} the fountain in the square starts flowing.`}
       </p>
       <span className="bar" aria-label={`Town goal ${Math.round(pct)}% done`}>
         <i style={{ width: `${pct}%` }} />
       </span>
-      <p className="small jar-line">Town jar this week: {jarTotal(jar)} coins</p>
+      <p className="small jar-line">Town jar: {jarTotal(jar)} coins shared this week. Starts again every Monday.</p>
     </div>
   );
 }
 
-/** The noticeboard in the town square: the goal, who studied today, and notes anyone can pin up. */
-export function NoticePanel({ onClose }: { onClose: () => void }) {
+/**
+ * The town's boards, each with its own look and nothing to scroll:
+ * - crier: the Town Crier in the square, a cork board of pinned cards (the week, who studied today, group sessions
+ *   (planned here), and the newest notes as sticky notes);
+ * - rally: the Rally Board in the study hub, what's happening right now (sessions on now, who is in town, what's next);
+ * - pinwall: the Pin Wall in the study hub, just the sticky notes.
+ */
+export type BoardKind = 'crier' | 'rally' | 'pinwall';
+const STICKY = ['#d8f0c8', '#f6d9c8', '#f7ebaa', '#d6e6f5', '#efd3ea'];
+
+export function NoticePanel({ kind = 'crier', onClose }: { kind?: BoardKind; onClose: () => void }) {
+  const t = useStore(town);
+  const [pinning, setPinning] = useState(false);
+  const [planning, setPlanning] = useState(false);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+  const title = kind === 'rally' ? 'Rally Board' : kind === 'pinwall' ? 'Pin Wall' : `${t.info?.name ?? 'Town'} · Town Crier`;
+
+  return (
+    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`board board-${kind}`} role="dialog" aria-modal="true" aria-label={title}>
+        <h2 className="board-title">{title}</h2>
+        {!t.townId ? (
+          <p className="board-empty">Join a town from the Town menu to see its boards.</p>
+        ) : kind === 'crier' ? (
+          <div className="board-grid">
+            <WeekCard />
+            <div className="pinned sessions-card">{planning ? <PlanCard onDone={() => setPlanning(false)} /> : <SessionsCard onPlan={() => setPlanning(true)} />}</div>
+            <StudiedCard />
+            <Stickies max={3} />
+          </div>
+        ) : kind === 'rally' ? (
+          <RallyBoard />
+        ) : (
+          <div className="pin-wall">
+            <Stickies max={8} />
+          </div>
+        )}
+        <div className="board-foot">
+          {t.townId && kind !== 'rally' && (
+            pinning ? (
+              <PinForm onDone={() => setPinning(false)} />
+            ) : (
+              <button className="primary" onClick={() => setPinning(true)}>
+                Pin a note
+              </button>
+            )
+          )}
+          {kind === 'rally' && <p className="board-hint">Plan a group session at the Town Crier in the square.</p>}
+          <button onClick={onClose}>
+            Close <kbd>Esc</kbd>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function WeekCard() {
   const s = useStore(live);
   const t = useStore(town);
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
+  const g = townGoal(s, t);
+  const pct = Math.min(100, (g.done / g.target) * 100);
+  return (
+    <div className="pinned week-card">
+      <h3>This week together</h3>
+      <p className="big-num">
+        {hm(g.done)} <span>of {hm(g.target)}</span>
+      </p>
+      <span className="bar" aria-label={`Town goal ${Math.round(pct)}% done`}>
+        <i style={{ width: `${pct}%` }} />
+      </span>
+      <p className="small">
+        {g.done >= g.target ? 'The fountain is flowing for the rest of the week!' : `At ${hm(g.target)} the fountain flows for the rest of the week.`} Every minute counts the same; nobody is
+        ranked. Town jar: {jarTotal(s.jar)} coins.
+      </p>
+    </div>
+  );
+}
+
+function StudiedCard() {
+  const s = useStore(live);
+  const t = useStore(town);
+  const studied = t.members.filter((m) => studiedToday(m.uid));
+  return (
+    <div className="pinned studied-card">
+      <h3>Studied today</h3>
+      {studied.length ? (
+        <ul className="faces">
+          {studied.slice(0, 10).map((m) => {
+            const p = s.people[m.uid];
+            return (
+              <li key={m.uid} title={m.uid === t.me?.uid ? 'you' : firstName(m.name)}>
+                {p?.look ? <Face look={p.look} size={36} /> : <span className="face-blank">{firstName(m.name)[0]}</span>}
+                <small>{m.uid === t.me?.uid ? 'you' : firstName(m.name)}</small>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="small muted">Nobody yet today. Be the first!</p>
+      )}
+    </div>
+  );
+}
+
+/** Group sessions, newest few, with join and remind; `onPlan` shows the plan button (the Town Crier only). */
+function SessionsCard({ onPlan, onlyNow = false }: { onPlan?: () => void; onlyNow?: boolean }) {
+  const s = useStore(live);
+  const me = useStore(town, (t) => t.me?.uid);
+  const isOwner = useStore(town, (t) => t.info?.owner === t.me?.uid);
+  useNow(30_000);
+  const [reminding, setReminding] = useState(reminders);
+  const groups = s.groups.filter((g) => !groupOver(g) && !s.blocked.includes(g.by) && (!onlyNow || groupNow(g)));
+  return (
+    <>
+      <h3>{onlyNow ? 'On now' : 'Group sessions'}</h3>
+      {groups.length ? (
+        <ul className="session-list">
+          {groups.slice(0, 3).map((g) => {
+            const going = g.going.includes(me ?? '');
+            const cap = g.seats ?? 6;
+            return (
+              <li key={g.id} className={groupNow(g) ? 'now' : undefined}>
+                <span className="hourglass" aria-hidden="true">⌛</span>
+                <span className="session-text">
+                  <b>
+                    {groupNow(g) ? 'On now' : startText(g.at)} · {isCampfire(g) ? 'Campfire' : 'Library long table'}
+                  </b>
+                  <small>
+                    {g.title} · {g.min} min · {g.going.length}/{cap} going
+                  </small>
+                </span>
+                <span className="session-btns">
+                  {g.by !== me && (
+                    <button className={going ? 'small' : 'primary small'} disabled={!going && g.going.length >= cap} onClick={() => joinGroup(g.id, !going).catch(() => {})}>
+                      {going ? 'Leave' : 'Join'}
+                    </button>
+                  )}
+                  {!groupNow(g) && g.by !== me && (
+                    <button className="small" aria-pressed={reminding.includes(g.id)} onClick={() => setReminding(toggleReminder(g.id))}>
+                      {reminding.includes(g.id) ? 'Reminding ✓' : 'Remind me'}
+                    </button>
+                  )}
+                  {g.by === me && isCampfire(g) && <InviteSelect g={g} />}
+                  {(g.by === me || isOwner) && (
+                    <button className="ghost small" onClick={() => cancelGroup(g.id).catch(() => {})}>
+                      Cancel
+                    </button>
+                  )}
+                </span>
+              </li>
+            );
+          })}
+          {groups.length > 3 && <li className="muted small">and {groups.length - 3} more later</li>}
+        </ul>
+      ) : (
+        <p className="small muted">{onlyNow ? 'No group session right now.' : 'Nothing planned yet.'}</p>
+      )}
+      {onPlan && (
+        <button className="small plan-btn" onClick={onPlan}>
+          + Plan a session
+        </button>
+      )}
+    </>
+  );
+}
+
+function PlanCard({ onDone }: { onDone: () => void }) {
+  return (
+    <>
+      <h3>Plan a group session</h3>
+      <p className="small muted">One timer for everyone: the library's long table (up to six) or the campfire on the shore (up to eight).</p>
+      <GroupPlanForm onPlanned={onDone} />
+      <button className="ghost small" onClick={onDone}>
+        Back
+      </button>
+    </>
+  );
+}
+
+/** The newest notes as sticky notes. */
+function Stickies({ max }: { max: number }) {
+  const s = useStore(live);
+  const t = useStore(town);
   const me = t.me?.uid;
   const isOwner = t.info?.owner === me;
-  const studied = t.members.filter((m) => studiedToday(m.uid));
   const notices = s.notices.filter((n) => !s.blocked.includes(n.uid));
-
-  if (!t.townId) {
-    return (
-      <Modal title="Noticeboard" onClose={onClose}>
-        <p className="lead">Join a town from the Town menu to see its noticeboard.</p>
-      </Modal>
-    );
-  }
+  if (!notices.length) return <p className="sticky empty">No notes yet. Pin the first one!</p>;
   return (
-    <Modal title={`${t.info?.name ?? 'Town'} noticeboard`} onClose={onClose}>
-      <GoalBar />
-      <div className="studied-today">
-        <b>Studied today</b>
-        {studied.length ? (
-          <ul>
-            {studied.map((m) => {
+    <>
+      {notices.slice(0, max).map((n, i) => (
+        <div key={n.id} className="sticky" style={{ background: STICKY[i % STICKY.length], transform: `rotate(${((i * 7) % 5) - 2}deg)` }}>
+          <p>
+            <b>{n.uid === me ? 'You' : firstName(n.name)}:</b> {n.text}
+          </p>
+          <small>
+            {when(n.at)}
+            {(n.uid === me || isOwner) && (
+              <button className="ghost small" onClick={() => deleteNotice(n.id).catch(() => {})}>
+                Take down
+              </button>
+            )}
+          </small>
+        </div>
+      ))}
+    </>
+  );
+}
+
+function PinForm({ onDone }: { onDone: () => void }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      className="pin-form"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!text.trim() || busy) return;
+        setBusy(true);
+        try {
+          if (await postNotice(text)) onDone();
+        } catch {
+          bus.emit('toast', 'The note did not stick. Try again in a moment.');
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <input autoFocus value={text} maxLength={NOTE_MAX} onChange={(e) => setText(e.target.value)} placeholder="A study plan, a hello, a lost scarf..." aria-label="New note" />
+      <button className="primary" disabled={busy || !text.trim()}>
+        Pin it
+      </button>
+      <button type="button" className="ghost" onClick={onDone}>
+        Cancel
+      </button>
+    </form>
+  );
+}
+
+/** The Rally Board: what is happening right now, and what is next today. */
+function RallyBoard() {
+  const s = useStore(live);
+  const t = useStore(town);
+  useNow(30_000);
+  const online = t.members.filter((m) => m.uid !== t.me?.uid && s.people[m.uid]?.online);
+  const today = new Date().toDateString();
+  const next = s.groups.filter((g) => !groupOver(g) && !groupNow(g) && new Date(g.at).toDateString() === today).slice(0, 3);
+  return (
+    <div className="rally-grid">
+      <div className="rally-col">
+        <SessionsCard onlyNow />
+      </div>
+      <div className="rally-col">
+        <h3>In town now</h3>
+        {online.length ? (
+          <ul className="rally-people">
+            {online.slice(0, 8).map((m) => {
               const p = s.people[m.uid];
               return (
-                <li key={m.uid} title={`${p?.today?.minutes ?? 0} min`}>
-                  {p?.look ? <Face look={p.look} size={32} /> : <span className="face-blank">{firstName(m.name)[0]}</span>}
-                  <small>{m.uid === me ? 'you' : firstName(m.name)}</small>
+                <li key={m.uid}>
+                  {p?.look ? <Face look={p.look} size={28} /> : <span className="face-blank">{firstName(m.name)[0]}</span>}
+                  <b>{firstName(m.name)}</b> <small>{placeText(p?.place ?? null) || 'out in town'}</small>
                 </li>
               );
             })}
           </ul>
         ) : (
-          <span className="small muted"> nobody yet. Be the first!</span>
+          <p className="small">Nobody else is online right now.</p>
         )}
       </div>
-      <GroupBoard />
-      <h3>Notes</h3>
-      <form
-        className="note-form"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (!text.trim() || busy) return;
-          setBusy(true);
-          try {
-            if (await postNotice(text)) setText('');
-          } catch {
-            bus.emit('toast', 'The note did not stick. Try again in a moment.');
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <input value={text} maxLength={NOTE_MAX} onChange={(e) => setText(e.target.value)} placeholder="Pin a note for the town: a study plan, a hello..." aria-label="New note" />
-        <button className="primary" disabled={busy || !text.trim()}>
-          Pin it
-        </button>
-      </form>
-      <ul className="notes">
-        {notices.map((n) => (
-          <li key={n.id}>
-            <p>{n.text}</p>
-            <small className="muted">
-              {n.uid === me ? 'You' : firstName(n.name)}, {when(n.at)}
-              {(n.uid === me || isOwner) && (
-                <button className="ghost small" onClick={() => deleteNotice(n.id).catch(() => {})}>
-                  Take down
-                </button>
-              )}
-            </small>
-          </li>
-        ))}
-        {!notices.length && <li className="muted">No notes yet.</li>}
-      </ul>
-    </Modal>
+      <div className="rally-col">
+        <h3>Later today</h3>
+        {next.length ? (
+          <ul className="rally-next">
+            {next.map((g) => (
+              <li key={g.id}>
+                <b>{startText(g.at).replace('today ', '')}</b> {g.title} <small>({g.going.length} going)</small>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="small">Nothing else planned today.</p>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -240,58 +453,6 @@ export function KnockCard() {
 
 
 /** Group sessions at the library's long table: plan one, say you're in, see who's coming. */
-function GroupBoard() {
-  const s = useStore(live);
-  const me = useStore(town, (t) => t.me?.uid);
-  const isOwner = useStore(town, (t) => t.info?.owner === t.me?.uid);
-  useNow(30_000);
-  const [reminding, setReminding] = useState(reminders);
-  const groups = s.groups.filter((g) => !groupOver(g) && !s.blocked.includes(g.by));
-  const names = (uids: string[]) => uids.map((u) => (u === me ? 'you' : firstName(s.people[u]?.name ?? 'someone'))).join(', ');
-
-  return (
-    <>
-      <h3>Group sessions</h3>
-      <p className="small muted">Study together on one timer: at the library's long table (up to six), or round the campfire on the shore (up to eight).</p>
-      <GroupPlanForm />
-      <ul className="notes">
-        {groups.map((g) => {
-          const going = g.going.includes(me ?? '');
-          const cap = g.seats ?? 6;
-          return (
-            <li key={g.id} className={groupNow(g) ? 'now' : undefined}>
-              <p>
-                <b>{g.title}</b>
-                {isCampfire(g) ? ' · at the campfire' : ''} · {groupNow(g) ? 'on now' : startText(g.at)} · {g.min} min · {g.going.length}/{cap} going
-              </p>
-              <small className="muted">
-                {names(g.going)}
-                {g.by !== me && (
-                  <button className="ghost small" disabled={!going && g.going.length >= cap} onClick={() => joinGroup(g.id, !going).catch(() => {})}>
-                    {going ? 'Leave' : "I'm in"}
-                  </button>
-                )}
-                {!groupNow(g) && (
-                  <button className="ghost small" aria-pressed={reminding.includes(g.id)} onClick={() => setReminding(toggleReminder(g.id))}>
-                    {reminding.includes(g.id) ? 'Reminding you ✓' : 'Remind me'}
-                  </button>
-                )}
-                {g.by === me && isCampfire(g) && <InviteSelect g={g} />}
-                {(g.by === me || isOwner) && (
-                  <button className="ghost small" onClick={() => cancelGroup(g.id).catch(() => {})}>
-                    Cancel
-                  </button>
-                )}
-              </small>
-            </li>
-          );
-        })}
-        {!groups.length && <li className="muted">Nothing planned yet. Plan one and see who joins.</li>}
-      </ul>
-    </>
-  );
-}
-
 /** Messages from the live town (a note arrived, someone let you in) become toasts, and so does a group session I'm
  *  going to when it is about to start. */
 export function LiveNotes() {
@@ -325,7 +486,7 @@ export function PeopleList() {
   if (!others.length) return null;
   return (
     <>
-      <h3>People</h3>
+      <h3>People in town</h3>
       <ul className="town-list people">
         {others.map((m) => {
           const p = s.people[m.uid];
@@ -334,7 +495,9 @@ export function PeopleList() {
           return (
             <li key={m.uid}>
               <span className={`dot${p?.online ? ' on' : ''}`} aria-hidden="true" />
-              <b>{m.name}</b> <span className="muted">{p?.online ? `online, ${placeText(p.place)}` : 'offline'}</span>
+              <b>{m.name}</b>
+              {t.info?.owner === m.uid && <span className="tag">owner</span>}{' '}
+              <span className="muted">{p?.online ? `online · ${placeText(p.place)}` : 'offline'}</span>
               {studiedToday(m.uid) && <span className="tag">studied today</span>}
               <span className="people-tools">
                 <button className="ghost small" aria-pressed={muted} onClick={() => setMuted(m.uid, !muted)}>
@@ -348,7 +511,7 @@ export function PeopleList() {
           );
         })}
       </ul>
-      <p className="hint">Mute hides someone's chat bubbles. Block also hides them, their notes and their knocks, for you only.</p>
+      <p className="hint">Mute: you stop seeing their chat. Block: you stop seeing them, their notes and their knocks. Only you are affected, and they aren't told.</p>
     </>
   );
 }

@@ -21,6 +21,21 @@ export const nextHalfHour = () => {
   const d = new Date(Math.ceil((Date.now() + 5 * 60000) / 1800000) * 1800000);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
+/** Start times every 15 minutes, as "HH:MM", shown like "2:30 pm"; for today only the ones still ahead. */
+const TIMES = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
+const timeLabel = (hhmm: string) => {
+  const [h, m] = hhmm.split(':').map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
+};
+const timesFor = (day: number) => {
+  if (day > 0) return TIMES;
+  const d = new Date();
+  const now = d.getHours() * 60 + d.getMinutes();
+  return TIMES.filter((t) => {
+    const [h, m] = t.split(':').map(Number);
+    return h * 60 + m > now;
+  });
+};
 /** The next seven days, for the day picker (0 = today). */
 const DAYS = Array.from({ length: 7 }, (_, i) => i);
 const dayName = (i: number) =>
@@ -37,12 +52,14 @@ export function GroupPlanForm({ campfireOnly = false, onPlanned }: { campfireOnl
   const [seats, setSeats] = useState(8);
   const [busy, setBusy] = useState(false);
   const campfire = place === 'campfire';
+  // The time shown (and used): the one picked, or the first one still ahead on that day.
+  const shown = timesFor(day).includes(time) ? time : (timesFor(day)[0] ?? time);
   return (
     <form
       className="note-form group-form"
       onSubmit={async (e) => {
         e.preventDefault();
-        const [h, m] = time.split(':').map(Number);
+        const [h, m] = shown.split(':').map(Number);
         const at = new Date();
         at.setDate(at.getDate() + day);
         at.setHours(h, m, 0, 0);
@@ -79,7 +96,13 @@ export function GroupPlanForm({ campfireOnly = false, onPlanned }: { campfireOnl
           </option>
         ))}
       </select>
-      <input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Start time" />
+      <select value={shown} onChange={(e) => setTime(e.target.value)} aria-label="Start time">
+        {timesFor(day).map((t) => (
+          <option key={t} value={t}>
+            {timeLabel(t)}
+          </option>
+        ))}
+      </select>
       <select value={min} onChange={(e) => setMin(Number(e.target.value))} aria-label="Length">
         {(campfire ? [25, 50, 90] : [25, 45, 60, 90]).map((m) => (
           <option key={m} value={m}>

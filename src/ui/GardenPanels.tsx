@@ -140,7 +140,7 @@ export function GardenCrate({ onClose }: { onClose: () => void }) {
   const sky = useGame((s) => s.settings.sky);
   return (
     <Modal title="Garden sounds" onClose={onClose}>
-      <p className="lead">Only you hear your mix. Everything is off until you pick it.</p>
+      <p className="lead">It plays while you study in the garden and stops when your session ends. Only you hear it, and everything is off until you pick it.</p>
       <div className="garden-sounds">
         {SOUND_ROWS.map(([id, name, hint]) => (
           <label key={id} className={mix[id] ? 'on' : ''}>
@@ -178,8 +178,11 @@ export function useGardenSound(inGarden: boolean) {
     return () => clearInterval(t);
   }, []);
   const afterSunset = skyPhase(sky) !== 'day';
+  // The mix is study ambience: it plays only while a session is running here, and stops when you pause or end it.
+  const studying = useGame((s) => !!s.active && s.active.pausedAt === null);
+  const on = inGarden && studying;
   useEffect(() => {
-    playGarden(inGarden, mix, afterSunset);
-  }, [inGarden, mix, afterSunset]);
+    playGarden(on, mix, afterSunset);
+  }, [on, mix, afterSunset]);
   useEffect(() => () => playGarden(false, mix, false), []); // eslint-disable-line react-hooks/exhaustive-deps
 }

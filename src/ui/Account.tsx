@@ -115,7 +115,7 @@ export function Account() {
         </button>
         {menu && (
           <span className="account-menu">
-            <small>{townsEnabled ? 'Test town' : seat === 'one' ? 'Player one' : seat === 'two' ? 'Player two' : 'Not on the island yet'}</small>
+            <small>{townsEnabled ? (import.meta.env.MODE === 'town' ? 'Test town' : 'In town') : seat === 'one' ? 'Player one' : seat === 'two' ? 'Player two' : 'Not on the island yet'}</small>
             <button
               onClick={() => {
                 setMenu(false);

@@ -28,10 +28,11 @@ export interface BusEvents {
   /** Game → UI: open the town panel. */
   'open-town': void;
   /** Game → UI: the noticeboard in the town square. */
-  'open-notices': void;
+  /** Which board: the Town Crier (default), the hub's Rally Board, or its Pin Wall. */
+  'open-notices': 'crier' | 'rally' | 'pinwall' | void;
   /** The library's front desk: your library card. */
   'open-library-card': void;
-  /** The café counter: Bea's chalk menu. */
+  /** The café counter: its chalk menu. */
   'open-cafe-menu': void;
   /** The Study Garden's sign (seats and who is in each) and its book crate (sounds and sky). */
   'open-garden-sign': void;
