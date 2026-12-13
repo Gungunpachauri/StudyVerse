@@ -175,6 +175,8 @@ town = {
                     "name": {".validate": name()},
                     "text": {".validate": text(200)},
                     "at": {".validate": "newData.isNumber() && newData.val() <= now + 60000"},
+                    # An invitation to a group session (its id), shown with an "I'm in" button.
+                    "group": {".validate": "newData.isString() && newData.val().length <= 40"},
                     **NOTHING_ELSE,
                 },
             },
@@ -192,6 +194,106 @@ town = {
             "text": {".validate": text(200)},
             "at": {".validate": "newData.isNumber() && newData.val() <= now + 60000"},
             **NOTHING_ELSE,
+        },
+    },
+    # Group sessions planned on the noticeboard for the library's long table. Members plan them as themselves and say
+    # "I'm in" for themselves; the planner or the owner cancels one.
+    "groups": {
+        ".read": TM,
+        "$id": {
+            ".write": f"(!data.exists() && newData.child('by').val() === auth.uid && {TM}) || (!newData.exists() && (({TM}) && data.child('by').val() === auth.uid || {OWNER}))",
+            ".validate": "newData.hasChildren(['by', 'name', 'title', 'at', 'min'])",
+            "by": {".validate": "newData.isString()"},
+            "name": {".validate": name()},
+            "title": {".validate": text(60)},
+            # Starts within the next week (or a little in the past, for clocks that run behind).
+            "at": {".validate": "newData.isNumber() && newData.val() >= now - 3600000 && newData.val() <= now + 604800000"},
+            "min": {".validate": "newData.isNumber() && newData.val() >= 5 && newData.val() <= 180"},
+            # Held at the campfire on the shore instead of the long table, for up to `seats` people.
+            "place": {".validate": "newData.val() === 'campfire'"},
+            "seats": {".validate": "newData.isNumber() && newData.val() >= 2 && newData.val() <= 8"},
+            "going": {
+                "$uid": {
+                    ".write": f"$uid === auth.uid && {TM}",
+                    ".validate": "newData.val() === true",
+                },
+            },
+            **NOTHING_ELSE,
+        },
+    },
+    # The library's quiet hour: members sign up for today's (8 to 9 pm, their clock), as themselves.
+    # The town jar: coins each member put in this week (only ever more, at most 1000).
+    "jar": {
+        ".read": TM,
+        "$week": {
+            ".validate": "$week.matches(/^[0-9]{4}-W[0-9]{2}$/)",
+            "$uid": {
+                ".write": f"$uid === auth.uid && {TM}",
+                ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() > 0 && newData.val() <= 1000 && (!data.exists() || newData.val() > data.val())",
+            },
+        },
+    },
+    "quiet": {
+        ".read": TM,
+        "$day": {
+            ".validate": "$day.matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)",
+            "$uid": {
+                ".write": f"$uid === auth.uid && {TM}",
+                ".validate": "newData.val() === true",
+            },
+        },
+    },
+    # The garden pond: a lily for each finished garden session, today only, written by its owner.
+    "lilies": {
+        ".read": TM,
+        "$day": {
+            ".validate": "$day.matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)",
+            "$uid": {
+                "$lily": {
+                    ".write": f"$uid === auth.uid && {TM} && !data.exists()",
+                    ".validate": "newData.hasChildren(['name', 'subject', 'min', 'at'])",
+                    "name": {".validate": name()},
+                    "subject": {".validate": "newData.isString() && newData.val().length <= 40"},
+                    "min": {".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 180"},
+                    "at": {".validate": "newData.isNumber() && newData.val() <= now + 60000"},
+                    **NOTHING_ELSE,
+                },
+            },
+        },
+    },
+    # Starwatch Hill: a star for each finished focus session, written by its owner; kept by day ("last night's sky").
+    "stars": {
+        ".read": TM,
+        "$day": {
+            ".validate": "$day.matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)",
+            "$uid": {
+                "$star": {
+                    ".write": f"$uid === auth.uid && {TM} && (!data.exists() || !newData.exists())",
+                    ".validate": "newData.hasChildren(['name', 'subject', 'min', 'at'])",
+                    "name": {".validate": name()},
+                    "subject": {".validate": "newData.isString() && newData.val().length <= 40"},
+                    "min": {".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 240"},
+                    "at": {".validate": "newData.isNumber() && newData.val() <= now + 60000"},
+                    **NOTHING_ELSE,
+                },
+            },
+        },
+    },
+    # Paper lanterns from Campfire Night: one per member a day, as themselves; they or the owner take it down.
+    "lanterns": {
+        ".read": TM,
+        "$day": {
+            ".validate": "$day.matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)",
+            "$uid": {
+                ".write": f"($uid === auth.uid && {TM} && !data.exists()) || (!newData.exists() && (($uid === auth.uid && {TM}) || {OWNER}))",
+                ".validate": "newData.hasChildren(['name', 'text', 'color', 'group', 'at'])",
+                "name": {".validate": name()},
+                "text": {".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 60"},
+                "color": {".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 4"},
+                "group": {".validate": "newData.isString() && newData.val().length <= 40"},
+                "at": {".validate": "newData.isNumber() && newData.val() <= now + 60000"},
+                **NOTHING_ELSE,
+            },
         },
     },
     # Library tables: one shared study timer each. Started by whoever sits down first; any member may restart it.
@@ -243,7 +345,7 @@ town = {
     "here": {
         "$place": {
             ".read": place_ok,
-            ".validate": "$place.matches(/^(street|library|cafe|park|house-[A-Za-z0-9_-]{1,40})$/)",
+            ".validate": "$place.matches(/^(street|library|cafe|hub|park|garden|house-[A-Za-z0-9_-]{1,40})$/)",
             "$uid": {
                 ".write": f"$uid === auth.uid && {place_ok}",
                 "pose": {".validate": "newData.hasChildren(['scene', 'x', 'y'])"},

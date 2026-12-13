@@ -305,6 +305,96 @@ describe('mailboxes, the noticeboard, table timers and the town goal', () => {
     await assertSucceeds(as('meera').ref(`${T}/notices/p3`).remove());
   });
 
+  it('lets members add coins to the town jar, only ever more', async () => {
+    const r = (u: string) => as(u).ref(`${T}/jar/2026-W50/meera`);
+    await assertSucceeds(r('meera').set(2));
+    await assertSucceeds(r('meera').set(3));
+    await assertFails(r('meera').set(1));
+    await assertFails(r('meera').set(3.5));
+    await assertFails(r('aisha').set(9));
+    await assertFails(as('meera').ref(`${T}/jar/week50/meera`).set(4));
+    await assertSucceeds(as('aisha').ref(`${T}/jar/2026-W50`).get());
+  });
+
+  it('lets members send one paper lantern a night as themselves, and the owner take one down', async () => {
+    const day = '2026-12-13';
+    const l = { name: 'Meera', text: 'finished the cell biology notes', color: 2, group: 'g1', at: now() };
+    await assertSucceeds(as('meera').ref(`${T}/lanterns/${day}/meera`).set(l));
+    await assertFails(as('meera').ref(`${T}/lanterns/${day}/meera`).set({ ...l, text: 'again' }));
+    await assertFails(as('aisha').ref(`${T}/lanterns/${day}/meera`).remove());
+    await assertFails(as('aisha').ref(`${T}/lanterns/${day}/aisha`).set({ ...l, text: 'x'.repeat(61) }));
+    await assertFails(as('aisha').ref(`${T}/lanterns/${day}/aisha`).set({ ...l, color: 9 }));
+    await assertFails(stranger().ref(`${T}/lanterns/${day}/stranger`).set(l));
+    await assertSucceeds(as('aisha').ref(`${T}/lanterns/${day}`).get());
+    await assertSucceeds(as('gungun').ref(`${T}/lanterns/${day}/meera`).remove());
+  });
+
+  it('lets members put a star in the sky for each session, as themselves, and take their own down', async () => {
+    const star = { name: 'Meera', subject: 'Organic chemistry', min: 90, at: now() };
+    const r = (u: string, who = 'meera', id = 's1') => as(u).ref(`${T}/stars/2026-12-13/${who}/${id}`);
+    await assertSucceeds(r('meera').set(star));
+    await assertFails(r('meera').set({ ...star, min: 20 }));
+    await assertFails(r('aisha', 'meera', 's2').set(star));
+    await assertFails(r('meera', 'meera', 's3').set({ ...star, min: 400 }));
+    await assertFails(r('meera', 'meera', 's4').set({ ...star, extra: 1 }));
+    await assertFails(r('aisha').remove());
+    await assertSucceeds(as('aisha').ref(`${T}/stars/2026-12-13`).get());
+    await assertFails(stranger().ref(`${T}/stars/2026-12-13`).get());
+    await assertSucceeds(r('meera').remove());
+  });
+
+  it('lets members open lilies on the garden pond as themselves, once each', async () => {
+    const lily = { name: 'Meera', subject: 'History', min: 45, at: now() };
+    const r = (u: string, who = 'meera', id = 'l1') => as(u).ref(`${T}/lilies/2026-12-13/${who}/${id}`);
+    await assertSucceeds(r('meera').set(lily));
+    await assertFails(r('meera').set({ ...lily, min: 50 }));
+    await assertFails(r('aisha', 'meera', 'l5').set(lily));
+    await assertFails(r('meera', 'meera', 'l2').set({ ...lily, min: 500 }));
+    await assertFails(r('meera', 'meera', 'l3').set({ ...lily, extra: 1 }));
+    await assertFails(as('meera').ref(`${T}/lilies/today/meera/l4`).set(lily));
+    await assertSucceeds(as('aisha').ref(`${T}/lilies/2026-12-13`).get());
+    await assertFails(stranger().ref(`${T}/lilies/2026-12-13`).get());
+  });
+
+  it('lets members sign up for the quiet hour as themselves', async () => {
+    await assertSucceeds(as('meera').ref(`${T}/quiet/2026-12-13/meera`).set(true));
+    await assertSucceeds(as('aisha').ref(`${T}/quiet/2026-12-13`).get());
+    await assertFails(as('aisha').ref(`${T}/quiet/2026-12-13/meera`).set(true));
+    await assertFails(as('meera').ref(`${T}/quiet/tomorrow/meera`).set(true));
+    await assertFails(as('meera').ref(`${T}/quiet/2026-12-13/meera`).set('yes'));
+    await assertFails(stranger().ref(`${T}/quiet/2026-12-13`).get());
+    await assertSucceeds(as('meera').ref(`${T}/quiet/2026-12-13/meera`).remove());
+  });
+
+  it('lets members plan group sessions, join them as themselves, and the planner or owner cancel them', async () => {
+    const plan = { by: 'meera', name: 'Meera', title: 'Calculus revision', at: now() + 3600000, min: 45 };
+    await assertSucceeds(as('meera').ref(`${T}/groups/g1`).set(plan));
+    await assertSucceeds(as('aisha').ref(`${T}/groups`).get());
+    await assertFails(stranger().ref(`${T}/groups`).get());
+    // Not as someone else, not too long, not too far ahead.
+    await assertFails(as('aisha').ref(`${T}/groups/g2`).set(plan));
+    await assertFails(as('meera').ref(`${T}/groups/g3`).set({ ...plan, min: 300 }));
+    await assertFails(as('meera').ref(`${T}/groups/g4`).set({ ...plan, at: now() + 8 * 86400000 }));
+    await assertFails(as('meera').ref(`${T}/groups/g5`).set({ ...plan, title: 'x'.repeat(61) }));
+    // Joining: only yourself.
+    await assertSucceeds(as('aisha').ref(`${T}/groups/g1/going/aisha`).set(true));
+    await assertFails(as('aisha').ref(`${T}/groups/g1/going/meera`).set(true));
+    await assertFails(stranger().ref(`${T}/groups/g1/going/stranger`).set(true));
+    await assertSucceeds(as('aisha').ref(`${T}/groups/g1/going/aisha`).remove());
+    // Nobody else can change the plan itself.
+    await assertFails(as('aisha').ref(`${T}/groups/g1/title`).set('Mine now'));
+    await assertFails(as('aisha').ref(`${T}/groups/g1`).remove());
+    await assertSucceeds(as('meera').ref(`${T}/groups/g1`).remove());
+    await assertSucceeds(as('meera').ref(`${T}/groups/g6`).set(plan));
+    await assertSucceeds(as('gungun').ref(`${T}/groups/g6`).remove());
+    // A campfire: the place and up to eight seats.
+    await assertSucceeds(as('meera').ref(`${T}/groups/g7`).set({ ...plan, place: 'campfire', seats: 8 }));
+    await assertFails(as('meera').ref(`${T}/groups/g8`).set({ ...plan, place: 'beach', seats: 4 }));
+    await assertFails(as('meera').ref(`${T}/groups/g9`).set({ ...plan, place: 'campfire', seats: 20 }));
+    // An invitation note that points at it.
+    await assertSucceeds(as('meera').ref(`${T}/households/h1/mail/inv`).set({ from: 'meera', name: 'Meera', text: 'Come to my campfire', at: now(), group: 'g7' }));
+  });
+
   it('lets members start a table timer as themselves, for at most three hours', async () => {
     const timer = (by: string, mins: number) => ({ by, name: by, startedAt: now(), endsAt: now() + mins * 60000 });
     await assertSucceeds(as('meera').ref(`${T}/tables/t0`).set(timer('meera', 25)));
