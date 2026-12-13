@@ -212,7 +212,7 @@
               ".read": "auth != null && root.child('towns').child($town).child('members').child(auth.uid).exists() && root.child('towns').child($town).child('households').child($hh).child('members').child(auth.uid).exists() && root.child('towns').child($town).child('members').child(auth.uid).child('household').val() === $hh",
               "$uid": {
                 ".read": "$uid === auth.uid",
-                ".write": "auth != null && root.child('towns').child($town).child('members').child(auth.uid).exists() && root.child('towns').child($town).child('households').child($hh).child('members').child(auth.uid).exists() && root.child('towns').child($town).child('members').child(auth.uid).child('household').val() === $hh",
+                ".write": "(auth != null && root.child('towns').child($town).child('members').child(auth.uid).exists() && root.child('towns').child($town).child('households').child($hh).child('members').child(auth.uid).exists() && root.child('towns').child($town).child('members').child(auth.uid).child('household').val() === $hh) || ($uid === auth.uid && !newData.exists())",
                 ".validate": "newData.hasChildren(['until'])",
                 "until": {
                   ".validate": "newData.isNumber() && newData.val() <= now + 86400000"

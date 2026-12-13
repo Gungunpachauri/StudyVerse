@@ -522,6 +522,14 @@ export function setPlace(place: string | null) {
     const old = ref(d, `${T()}/here/${s.place}/${ctx.uid}`);
     onDisconnect(old).cancel().catch(() => {});
     remove(old).catch(() => {});
+    // Walking out of a house I was visiting ends the visit: coming back in takes another knock.
+    const left = s.place.startsWith('house-') ? s.place.slice(6) : null;
+    if (left && place && left !== myHousehold()?.id) {
+      remove(ref(d, `${T()}/households/${left}/visitors/${ctx.uid}`)).catch(() => {});
+      const visits = { ...s.visits };
+      delete visits[left];
+      live.setState({ visits });
+    }
   }
   hereSub?.();
   hereSub = null;

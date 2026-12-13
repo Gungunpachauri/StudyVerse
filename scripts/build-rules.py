@@ -159,7 +159,8 @@ town = {
                 ".read": HM,
                 "$uid": {
                     ".read": "$uid === auth.uid",
-                    ".write": HM,
+                    # The household lets someone in; the visitor can only end their own visit (when they walk out).
+                    ".write": f"({HM}) || ($uid === auth.uid && !newData.exists())",
                     ".validate": "newData.hasChildren(['until'])",
                     # A visit lasts at most a day.
                     "until": {".validate": "newData.isNumber() && newData.val() <= now + 86400000"},

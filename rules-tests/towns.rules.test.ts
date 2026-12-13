@@ -243,6 +243,14 @@ describe('private houses, knocking and visits', () => {
     await assertFails(as('meera').ref(`${T}/households/h1/home`).get());
   });
 
+  it('lets a visitor end their own visit (walking out), but never extend it or end someone else\'s', async () => {
+    await as('aisha').ref(`${T}/households/h1/visitors/meera`).set({ until: now() + 600_000 });
+    await assertFails(as('meera').ref(`${T}/households/h1/visitors/meera`).set({ until: now() + 900_000 }));
+    await assertFails(as('ben').ref(`${T}/households/h1/visitors/meera`).remove());
+    await assertSucceeds(as('meera').ref(`${T}/households/h1/visitors/meera`).remove());
+    await assertFails(as('meera').ref(`${T}/households/h1/home`).get());
+  });
+
   it('cuts off a member who leaves, even if they keep an old entry', async () => {
     await assertSucceeds(as('rohan').ref(`${T}/members/rohan/household`).remove());
     await assertFails(as('rohan').ref(`${T}/households/h1/home`).get());
