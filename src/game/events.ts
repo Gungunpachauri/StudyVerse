@@ -76,6 +76,12 @@ export const hearing = { hears: (_uid: string) => true };
 
 /** True while a React panel is open: the world then ignores movement and interaction keys. */
 let uiBlocking = false;
+/** The starting page is up: outdoor scenes show their scenic view (titleView) instead of following the player. */
+let titleUp = false;
+export const setTitleUp = (v: boolean) => {
+  titleUp = v;
+};
+export const isTitleUp = () => titleUp;
 export const setUiBlocking = (v: boolean) => {
   uiBlocking = v;
 };

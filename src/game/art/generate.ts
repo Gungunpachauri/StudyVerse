@@ -462,14 +462,14 @@ const CAFE_CLASSIC: BuildingSpec = {
 };
 
 /**
- * Art experiment: `?art=own` in the address (remembered on this device; `?art=classic` switches back) draws our own
- * buildings (COTTAGE_OWN, LIBRARY_OWN, CAFE_OWN) instead of today's. Read once at load: textures are built at boot.
+ * Our own buildings (COTTAGE_OWN, LIBRARY_OWN, CAFE_OWN) on every device; `?art=classic` in the address (remembered on
+ * this device; `?art=own` switches back) draws the older ones. Read once at load: textures are built at boot.
  */
 const OWN_ART = (() => {
   if (typeof window === 'undefined') return false;
   const asked = new URLSearchParams(window.location.search).get('art');
   if (asked === 'own' || asked === 'classic') localStorage.setItem('studyverse-art', asked);
-  return localStorage.getItem('studyverse-art') === 'own';
+  return localStorage.getItem('studyverse-art') !== 'classic';
 })();
 export const LIBRARY_ART: BuildingSpec = OWN_ART ? LIBRARY_OWN : LIBRARY_CLASSIC;
 export const CAFE_ART: BuildingSpec = OWN_ART ? CAFE_OWN : CAFE_CLASSIC;

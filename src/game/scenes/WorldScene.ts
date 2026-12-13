@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { bus, hearing, pendingWalk, isUiBlocking, stick, whereAmI } from '../events';
+import { bus, hearing, pendingWalk, isTitleUp, isUiBlocking, stick, whereAmI } from '../events';
 import { gameStore, subjectById } from '../../store/store';
 import { setStudyPlace, type StudyPlace } from '../studyPlace';
 import { levelFromXp } from '../../logic/rewards';
@@ -375,7 +375,9 @@ export abstract class WorldScene extends Phaser.Scene {
       // Rooms fill the screen edge to edge (no frame around them) and the camera walks with you.
       const cover = Math.max(width / worldW, height / worldH);
       cam.setZoom(Math.min(10, Math.ceil(cover * 2) / 2 + this.zoomBias * 0.5));
-      cam.setBounds(0, 0, worldW, worldH);
+      // On touch screens the controls cover the bottom: let the camera look past the bottom wall by that much, so I'm
+      // never hidden under them by the door.
+      cam.setBounds(0, 0, worldW, worldH + this.controlsInset() / cam.zoom);
       this.roomView = null;
       return;
     }
@@ -384,11 +386,13 @@ export abstract class WorldScene extends Phaser.Scene {
     // with the warm wall (the backdrop) around them. Zoom goes in half steps so pixels stay even. Only when the
     // whole room would be tiny (a phone held upright with the house) does the camera come in to 2x and follow you
     // along the side that does not fit.
-    const { top, bottom } = this.insets();
+    const { top } = this.insets();
+    // On touch screens the satchel and the thumb controls cover the bottom too.
+    const bottom = Math.max(this.insets().bottom, this.controlsInset());
     const free = Math.max(100, height - top - bottom);
     const fit = Math.min((width - 24) / worldW, (free - 24) / worldH);
     const whole = Math.floor(fit * 2) / 2;
-    const z = this.wholeRoom() || whole >= 1.5 ? Phaser.Math.Clamp(whole, 1, 6) : 2;
+    const z = whole >= 1.5 ? Phaser.Math.Clamp(whole, 1, 6) : 2;
     cam.setZoom(z);
     this.roomView = { worldW, worldH, top, bottom, z };
     this.followRoom();
@@ -446,6 +450,18 @@ export abstract class WorldScene extends Phaser.Scene {
       else if (r.bottom > rect.bottom - rect.height / 3) bottom = Math.max(bottom, rect.bottom - r.top + 6);
     }
     return { top, bottom };
+  }
+  /** On touch screens: how much of the bottom of the game (in game pixels) the thumb controls and the satchel cover. */
+  private controlsInset(): number {
+    if (typeof matchMedia === 'undefined' || !matchMedia('(pointer: coarse)').matches) return 0;
+    const rect = this.game.canvas.getBoundingClientRect();
+    if (!rect.height) return 0;
+    let top = rect.bottom;
+    for (const sel of ['.satchel', '.joystick', '.act']) {
+      const r = document.querySelector(sel)?.getBoundingClientRect();
+      if (r?.height) top = Math.min(top, r.top - 6);
+    }
+    return Math.max(0, rect.bottom - top) * (this.scale.height / rect.height);
   }
   /** Rooms that fit on screen use a fixed, centred camera. */
   protected fixedCamera(): boolean {
@@ -534,6 +550,12 @@ export abstract class WorldScene extends Phaser.Scene {
 
   private cam = { x: 0, y: 0, leadX: 0, leadY: 0, lookX: 0, lookY: 0, snap: true };
   private zoomBias = 0;
+  private titleWasUp = false;
+  private homing = 0;
+  /** The view behind the starting page, in world pixels (with how far it drifts side to side); null: follow the player. */
+  protected titleView(): { x: number; y: number; drift: number } | null {
+    return null;
+  }
   private drag: { x: number; y: number; lookX: number; lookY: number; moved: boolean } | null = null;
 
   /** Each frame: ease towards the player, a little ahead of where they walk, plus wherever they dragged the view. */
@@ -542,6 +564,34 @@ export abstract class WorldScene extends Phaser.Scene {
     const cam = this.cameras.main;
     const c = this.cam;
     const ease = (k: number) => 1 - Math.exp(-k * dt);
+    const view = isTitleUp() ? this.titleView() : null;
+    if (view) {
+      // Behind the starting page: a slow drift across the scene's prettiest spot, placed where the words are not (the
+      // right on wide screens, the top on phones). Closing the page eases the camera back to the player.
+      const viewW = cam.width / cam.zoom;
+      const viewH = cam.height / cam.zoom;
+      const wide = cam.width > 760;
+      const drift = Math.sin(this.time.now / 9000) * view.drift;
+      const tx = view.x + drift - (wide ? viewW * 0.22 : 0);
+      const ty = view.y + (wide ? 0 : viewH * 0.22);
+      if (c.snap || !this.titleWasUp) {
+        c.x = tx;
+        c.y = ty;
+        c.snap = false;
+      } else {
+        c.x += (tx - c.x) * ease(2);
+        c.y += (ty - c.y) * ease(2);
+      }
+      this.titleWasUp = true;
+      cam.centerOn(c.x, c.y);
+      return;
+    }
+    if (this.titleWasUp) {
+      // Back from the view: drift home gently rather than snapping.
+      this.titleWasUp = false;
+      this.homing = 1.2;
+    }
+    if (this.homing > 0) this.homing -= dt;
     const moving = vx !== 0 || vy !== 0;
     // Walking brings the view back to you; a drag keeps it where you left it.
     if (moving && !this.drag) {
@@ -561,8 +611,9 @@ export abstract class WorldScene extends Phaser.Scene {
       c.y = ty;
       c.snap = false;
     } else {
-      c.x += (tx - c.x) * ease(this.drag?.moved ? 30 : 7);
-      c.y += (ty - c.y) * ease(this.drag?.moved ? 30 : 7);
+      const k = this.drag?.moved ? 30 : this.homing > 0 ? 2.5 : 7;
+      c.x += (tx - c.x) * ease(k);
+      c.y += (ty - c.y) * ease(k);
     }
     cam.centerOn(c.x, c.y);
   }

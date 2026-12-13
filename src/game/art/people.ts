@@ -10,15 +10,15 @@ export const seatAnim = (key: string, pose: SeatPose) => `${key}:seat-${pose}`;
 const ROOT = import.meta.env.BASE_URL;
 
 /**
- * Art experiment: `?people=lpc` in the address (remembered on this device; `?people=classic` switches back) draws the
- * LPC characters instead of LimeZu's. They are built at twice the size and drawn at half scale (PERSON_SCALE), so they
- * stand exactly where today's do. Read once at load.
+ * The LPC characters on every device; `?people=classic` in the address (remembered on this device; `?people=lpc`
+ * switches back) draws LimeZu's instead. They are built at twice the size and drawn at half scale (PERSON_SCALE), so
+ * they stand exactly where LimeZu's do. Read once at load.
  */
 export const LPC_PEOPLE = (() => {
   if (typeof window === 'undefined') return false;
   const asked = new URLSearchParams(window.location.search).get('people');
   if (asked === 'lpc' || asked === 'classic') localStorage.setItem('studyverse-people', asked);
-  return localStorage.getItem('studyverse-people') === 'lpc';
+  return localStorage.getItem('studyverse-people') !== 'classic';
 })();
 /** Texture pixels per world pixel of a character sheet. */
 export const PERSON_K = LPC_PEOPLE ? 2 : 1;

@@ -4,7 +4,7 @@ import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import { firebaseConfigured, inviteFromUrl, inviteLink, joinIsland, signIn, signOutPlayer, watchMe, type Me, type Seat } from '../net/firebase';
 import { startTogether, stopTogether, together } from '../net/together';
-import { inviteFromUrl as townInviteFromUrl, startTown, stopTown, townsEnabled } from '../net/town';
+import { clearInviteFromUrl, inviteFromUrl as townInviteFromUrl, startTown, stopTown, town, townsEnabled } from '../net/town';
 
 const NOT_JOINED = {
   'need-invite': 'This island is private. Ask your partner for their invite link.',
@@ -33,7 +33,10 @@ export function AccountSession() {
             return;
           }
           await startTown(m).catch((e) => console.warn('[studyverse] town', e));
-          if (invited) bus.emit('open-town');
+          // An invite opens the town panel to join, unless I'm already in that town (an old link opened again).
+          const inv = townInviteFromUrl();
+          if (inv && town.getState().townId !== inv.townId) bus.emit('open-town');
+          else if (inv) clearInviteFromUrl();
           return;
         }
         if (!m) return;

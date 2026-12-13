@@ -10,6 +10,7 @@ import { TownLife } from './townLife';
 import { buildCorners, type CornerApi } from './townCorners';
 import { buildHill, HILL_PX } from './townHill';
 import { buildTownGarden } from './townGarden';
+import { GARDEN_AREA } from '../world/gardenMap';
 import { nameBoard, type SignStyle } from '../world/signs';
 import { buildShore, inCircle, onIslet, quietRound } from './townShore';
 import type { SkyPhase } from '../sky';
@@ -120,6 +121,11 @@ export class TownScene extends WorldScene {
   /** Open sea round the island: the camera looks out past the map's edge. */
   protected cameraPad() {
     return 10 * TILE;
+  }
+
+  /** Behind the starting page: the Study Garden, its pond and the arbour, drifting gently. */
+  protected titleView() {
+    return { x: (GARDEN_AREA.x + GARDEN_AREA.w / 2) * TILE, y: (GARDEN_AREA.y + GARDEN_AREA.h / 2) * TILE, drift: 3 * TILE };
   }
 
   create(data: { from?: 'library' | 'house' | 'cafe' | 'hub' | 'garden' | 'garden-west'; plot?: number }) {

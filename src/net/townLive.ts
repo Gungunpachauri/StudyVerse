@@ -559,12 +559,13 @@ function sendPose(p: Pose) {
   set(ref(db, `${T()}/here/${place}/${ctx.uid}/pose`), p).catch(() => {});
 }
 
-/** Where I am in my place: sent only when it changed, at most every 120 ms. */
+/** Where I am in my place: sent only when it changed, at most every 250 ms (others walk smoothly to it in between; at
+ * 4 a second, 10 people walking stay well inside the free plan's 10 GB a month of downloads). */
 export function publishHere(p: Pose) {
   if (!ctx) return;
   const r = { ...p, x: Math.round(p.x), y: Math.round(p.y) };
   if (JSON.stringify(r) === lastSent) return;
-  const wait = 120 - (Date.now() - lastAt);
+  const wait = 250 - (Date.now() - lastAt);
   if (wait <= 0) {
     sendPose(r);
     return;

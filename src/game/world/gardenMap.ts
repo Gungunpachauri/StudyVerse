@@ -63,6 +63,10 @@ export const GARDEN_RUGS: Spot[] = [
   { x: 9, y: 29 },
   { x: 12, y: 29 },
 ];
+/** Seats on the picnic rugs (two each; the town's picnic code seats people on them). */
+export const RUG_SEATS = GARDEN_RUGS.length * 2;
+/** Whether someone sitting at (x, y) in town is on one of the garden's picnic rugs. */
+export const onGardenRug = (x: number, y: number) => GARDEN_RUGS.some((r) => x >= r.x * 16 - 4 && x < r.x * 16 + 44 && y >= r.y * 16 - 4 && y < r.y * 16 + 40);
 /** Blossom trees and green trees round the garden's edge (tiles). */
 export const GARDEN_TREES: { x: number; y: number; blossom: boolean }[] = [
   { x: 8, y: 17, blossom: true },

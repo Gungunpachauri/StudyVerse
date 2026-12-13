@@ -6,7 +6,7 @@ import { myLook, together } from '../net/together';
 import { ARBOUR_TABLE, firstName, live, liveReady, POND_GOAL } from '../net/townLive';
 import { dayKey } from '../logic/time';
 import { skyPhase } from '../game/sky';
-import { gardenSeatAt, peerInGarden, GROUP_NAMES, GROUP_SEATS, type SeatGroup } from '../game/world/gardenMap';
+import { gardenSeatAt, onGardenRug, peerInGarden, GROUP_NAMES, GROUP_SEATS, RUG_SEATS, type SeatGroup } from '../game/world/gardenMap';
 import { gardenMix, playGarden, setGardenSound, type GardenSoundId } from './gardenSound';
 import { Face } from './Face';
 import { Modal } from './Modal';
@@ -44,7 +44,8 @@ export function GardenSign({ onClose }: { onClose: () => void }) {
   const now = Date.now();
   const here = list.filter((p) => peerInGarden(p.pose));
   const sitting = here.filter((p) => p.pose?.sitting).map((p) => ({ p, seat: gardenSeatAt(p.pose!.x, p.pose!.y) }));
-  const free = GROUPS.reduce((n, g) => n + GROUP_SEATS(g) - sitting.filter((s) => s.seat?.group === g).length, 0) - (mySeat ? 1 : 0);
+  const onRugs = here.filter((p) => p.pose?.sitting && onGardenRug(p.pose.x, p.pose.y));
+  const free = GROUPS.reduce((n, g) => n + GROUP_SEATS(g) - sitting.filter((s) => s.seat?.group === g).length, 0) - (mySeat ? 1 : 0) + Math.max(0, RUG_SEATS - onRugs.length);
   const arbour = tables[ARBOUR_TABLE];
 
   return (
@@ -88,6 +89,24 @@ export function GardenSign({ onClose }: { onClose: () => void }) {
             </li>
           );
         })}
+        <li className={onRugs.length >= RUG_SEATS ? 'full' : onRugs.length ? 'some' : ''}>
+          <div className="garden-seat-head">
+            <b>Picnic rugs</b>
+            <small>
+              {onRugs.length}/{RUG_SEATS}
+            </small>
+          </div>
+          {onRugs.length > 0 && (
+            <div className="garden-who">
+              {onRugs.map((p) => (
+                <span key={p.uid}>
+                  <Face look={p.look} size={22} />
+                  {firstName(p.name)}
+                </span>
+              ))}
+            </div>
+          )}
+        </li>
       </ul>
       <p className="small garden-pond">
         <b>The pond today:</b> {lilies} lil{lilies === 1 ? 'y' : 'ies'}.{' '}

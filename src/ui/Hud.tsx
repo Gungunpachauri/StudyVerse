@@ -199,7 +199,7 @@ function ChatLog({ onChat }: { onChat: () => void }) {
         })
       ) : (
         <span className="chat-line muted">
-          <Icon name="chat" /> Press Enter to chat
+          <Icon name="chat" /> {touch ? 'Tap to chat' : 'Press Enter to chat'}
         </span>
       )}
     </button>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useStore } from 'zustand';
 import { GoalBar, PeopleList } from './TownSocial';
 import { Modal } from './Modal';
@@ -6,6 +6,7 @@ import { bus } from '../game/events';
 import {
   claimPlot,
   clearInviteFromUrl,
+  canStartTown,
   createTown,
   foundHousehold,
   inviteFromUrl,
@@ -55,6 +56,8 @@ export function TownPanel({ onClose }: { onClose: () => void }) {
   let body;
   if (!s.me) body = <p className="lead">Sign in to join or start a town.</p>;
   else if (s.loading) body = <p className="lead">Finding your town...</p>;
+  // In a town but my membership not loaded yet (it reloads after some writes): wait rather than flash "no town".
+  else if (s.townId && !me && !s.removed) body = <p className="lead">Finding your town...</p>;
   else if (!s.townId || !me) body = <NoTown removed={s.removed} />;
   else if (!house) body = <NoHouse />;
   else if (!house.plot) body = <PickPlot />;
@@ -71,7 +74,11 @@ function NoTown({ removed }: { removed: boolean }) {
   const invite = inviteFromUrl();
   const [name, setName] = useState('');
   const [error, setError] = useState('');
+  const [maker, setMaker] = useState(false);
   const { busy, run } = useAction();
+  useEffect(() => {
+    if (!invite) canStartTown().then(setMaker);
+  }, [invite]);
 
   return (
     <>
@@ -103,9 +110,11 @@ function NoTown({ removed }: { removed: boolean }) {
           </div>
           {error && <p className="hint">{error}</p>}
         </>
+      ) : !maker ? (
+        <p className="lead">Towns are invite-only. Open the invite link a friend sent you to move in.</p>
       ) : (
         <>
-          <p className="lead">Towns are invite-only. Open an invite link from a friend, or start a town of your own and invite people.</p>
+          <p className="lead">Start your town, then invite people to it.</p>
           <label className="field-label" htmlFor="town-name">
             Town name
           </label>

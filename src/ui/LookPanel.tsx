@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Modal } from './Modal';
 import { game } from '../store/store';
 import { myLook, together } from '../net/together';
+import { town, townsEnabled } from '../net/town';
 import { BASE_IDS, BASES, HAIR, HAIR_IDS, PERSON, personFrames, randomLook, swatch, TOP, TOP_IDS, type Dir, type Look } from '../logic/people';
 import { composeLpc, composePerson, loadBase, loadImage, lpcUrl } from '../game/art/personSheet';
 import { LPC_PEOPLE, PERSON_K } from '../game/art/people';
@@ -44,7 +45,7 @@ function PersonPreview({ look, scale = 5 }: { look: Look; scale?: number }) {
 
 export function LookPanel({ onClose }: { onClose: () => void }) {
   const [look, setLook] = useState<Look>(myLook);
-  const signedIn = !!together.getState().me;
+  const signedIn = townsEnabled ? !!town.getState().me : !!together.getState().me;
   const set = (patch: Partial<Look>) => setLook((l) => ({ ...l, ...patch }));
   const base = BASES[look.base];
 
@@ -94,7 +95,15 @@ export function LookPanel({ onClose }: { onClose: () => void }) {
           </div>
         </div>
       </div>
-      <p className="hint">{signedIn ? 'Your partner sees your new look too.' : 'Sign in to show your look to your partner.'}</p>
+      <p className="hint">
+        {townsEnabled
+          ? signedIn
+            ? 'Everyone in town sees your new look.'
+            : 'Sign in so everyone in town can see your look.'
+          : signedIn
+            ? 'Your partner sees your new look too.'
+            : 'Sign in to show your look to your partner.'}
+      </p>
       <div className="actions">
         <button
           className="primary"

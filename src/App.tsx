@@ -24,6 +24,7 @@ import { FreePlotSign, Mistwood } from './ui/AroundTown';
 import { StarSky } from './ui/StarSky';
 import { CampfireBar, CampfireCall, CampfireSign, FireBreak, FireLitNotes, NightKeeper } from './ui/Campfire';
 import { sound } from './ui/sound';
+import { FirstVisit } from './ui/FirstVisit';
 
 type Panel = 'study' | 'journal' | 'look' | 'map' | 'shop' | 'town' | 'notices' | 'mail' | 'libcard' | 'menu' | 'gsign' | 'gcrate' | 'freeplot' | 'mistwood' | 'campfire' | 'firebreak' | 'sky' | null;
 
@@ -147,6 +148,7 @@ export function App() {
       <FocusCard />
       <BreakCard />
       <SpeechLine />
+      <FirstVisit blocked={panel !== null} onLook={() => setPanel('look')} />
       {panel === 'study' && !focusing && <StudyPanel where={scene} onClose={() => setPanel(null)} />}
       {panel === 'journal' && <Journal onClose={() => setPanel(null)} />}
       {panel === 'look' && <LookPanel onClose={() => setPanel(null)} />}

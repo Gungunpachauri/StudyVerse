@@ -17,6 +17,7 @@ import {
   ARBOUR_CHAIRS,
   ARBOUR_TABLE_AT as T,
   LITTLE_RUGS,
+  RUG_SEATS,
   CRATE,
   DECK,
   GARDEN_AREA,
@@ -366,7 +367,7 @@ export function buildTownGarden(api: GardenApi): { its: Interactable[]; update: 
         if (inNow && !api.sitting() && !welcomed) {
           welcomed = true;
           const taken = peers.getState().list.filter((q) => q.pose?.sitting && peerInGarden(q.pose)).length;
-          const free = Math.max(0, GARDEN_SEATS.length - taken);
+          const free = Math.max(0, GARDEN_SEATS.length + RUG_SEATS - taken);
           const gold = l === 'morning' || l === 'day' ? ' · golden hour at 4 pm' : '';
           bus.emit('toast', `Study Garden · ${free ? `${free} seat${free === 1 ? '' : 's'} free` : 'every seat taken: the grass is free'} · ${SOUNDS[l]}${gold}`);
         }

@@ -241,6 +241,16 @@ function needTown() {
 const clean = (name: string, fallback: string) => name.trim().slice(0, 40) || fallback;
 
 /** Start a new town. I become its owner and get its invite link. */
+/** Whether I may start a town (listed under /makers by hand in the console). */
+export async function canStartTown(): Promise<boolean> {
+  const { d, me } = need();
+  try {
+    return (await get(ref(d, `makers/${me.uid}`))).val() === true;
+  } catch {
+    return false;
+  }
+}
+
 export async function createTown(name: string) {
   const { d, me } = need();
   const townId = newId(10);
