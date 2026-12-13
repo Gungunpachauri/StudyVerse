@@ -302,7 +302,8 @@ town = {
         ".read": TM,
         "$table": {
             ".write": TM,
-            ".validate": "$table.matches(/^t[0-9]{1,2}$/) && newData.hasChildren(['by', 'name', 'startedAt', 'endsAt']) && newData.child('by').val() === auth.uid",
+            # t0..t99: the town's shared tables; h<household>: a house's one shared timer.
+            ".validate": "$table.matches(/^(t[0-9]{1,2}|h[a-z0-9]{8})$/) && newData.hasChildren(['by', 'name', 'startedAt', 'endsAt']) && newData.child('by').val() === auth.uid",
             "by": {".validate": "newData.isString()"},
             "name": {".validate": name()},
             "startedAt": {".validate": "newData.isNumber()"},

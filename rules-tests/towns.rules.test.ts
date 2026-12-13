@@ -74,6 +74,16 @@ beforeAll(async () => {
 afterAll(() => env.cleanup());
 beforeEach(() => env.clearDatabase());
 
+describe('house timers', () => {
+  it('a member can start a house timer (h + household id), and odd names are refused', async () => {
+    await createTown();
+    const t = { by: 'gungun', name: 'Gungun', startedAt: now(), endsAt: now() + 25 * 60000 };
+    await assertSucceeds(as('gungun').ref(`${T}/tables/habcd2345`).set(t));
+    await assertFails(as('gungun').ref(`${T}/tables/hABCD`).set(t));
+    await assertFails(as('gungun').ref(`${T}/tables/house1`).set(t));
+  });
+});
+
 describe('starting a town', () => {
   it('only a town maker can start one, and nobody can make themselves a maker', async () => {
     const info = { name: 'Mine', owner: 'stranger', createdAt: now() };

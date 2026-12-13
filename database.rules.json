@@ -417,7 +417,7 @@
           ".read": "auth != null && root.child('towns').child($town).child('members').child(auth.uid).exists()",
           "$table": {
             ".write": "auth != null && root.child('towns').child($town).child('members').child(auth.uid).exists()",
-            ".validate": "$table.matches(/^t[0-9]{1,2}$/) && newData.hasChildren(['by', 'name', 'startedAt', 'endsAt']) && newData.child('by').val() === auth.uid",
+            ".validate": "$table.matches(/^(t[0-9]{1,2}|h[a-z0-9]{8})$/) && newData.hasChildren(['by', 'name', 'startedAt', 'endsAt']) && newData.child('by').val() === auth.uid",
             "by": {
               ".validate": "newData.isString()"
             },
