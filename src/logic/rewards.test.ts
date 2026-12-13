@@ -4,11 +4,16 @@ import { activeMinutes, dayKey } from './time';
 
 describe('computeReward', () => {
   it('gives nothing under 5 minutes', () => {
-    expect(computeReward({ activeMin: 4.9, completed: true, minutesToday: 0 })).toEqual({ minutes: 4, xp: 0, coins: 0, tapered: false });
+    expect(computeReward({ activeMin: 4.9, completed: true, minutesToday: 0 })).toEqual({ minutes: 4, xp: 0, coins: 0, tapered: false, together: false });
   });
 
   it('rewards a completed 25 minute session', () => {
-    expect(computeReward({ activeMin: 25, completed: true, minutesToday: 0 })).toEqual({ minutes: 25, xp: 15, coins: 7, tapered: false });
+    expect(computeReward({ activeMin: 25, completed: true, minutesToday: 0 })).toEqual({ minutes: 25, xp: 15, coins: 7, tapered: false, together: false });
+  });
+
+  it('adds the together bonus when someone focused with you', () => {
+    expect(computeReward({ activeMin: 25, completed: true, minutesToday: 0, together: true })).toEqual({ minutes: 25, xp: 18, coins: 8, tapered: false, together: true });
+    expect(computeReward({ activeMin: 3, completed: true, minutesToday: 0, together: true }).together).toBe(false);
   });
 
   it('rewards a completed 50 minute session', () => {
@@ -16,18 +21,18 @@ describe('computeReward', () => {
   });
 
   it('keeps rewards for minutes done when ending early, without completion bonuses', () => {
-    expect(computeReward({ activeMin: 20, completed: false, minutesToday: 0 })).toEqual({ minutes: 20, xp: 10, coins: 4, tapered: false });
+    expect(computeReward({ activeMin: 20, completed: false, minutesToday: 0 })).toEqual({ minutes: 20, xp: 10, coins: 4, tapered: false, together: false });
   });
 
   it('halves rewards past the daily taper', () => {
     const r = computeReward({ activeMin: 60, completed: false, minutesToday: 240 });
-    expect(r).toEqual({ minutes: 60, xp: 15, coins: 6, tapered: true });
+    expect(r).toEqual({ minutes: 60, xp: 15, coins: 6, tapered: true, together: false });
   });
 
   it('tapers only the part past the limit', () => {
     const r = computeReward({ activeMin: 60, completed: false, minutesToday: 220 });
     // 20 full minutes + 40 half minutes = 40 effective minutes
-    expect(r).toMatchObject({ xp: 20, coins: 8, tapered: true });
+    expect(r).toMatchObject({ xp: 20, coins: 8, tapered: true, together: false });
   });
 });
 

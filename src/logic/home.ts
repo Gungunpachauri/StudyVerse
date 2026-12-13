@@ -66,6 +66,17 @@ export interface HomeItem {
   placed: boolean;
 }
 
+/** The town's show home: the house as it comes, with a few things from the catalogue to show what it can look like. */
+export const SHOW_HOME: HomeItem[] = (
+  [
+    ['fairyLights', 232, 6],
+    ['paintingHills', 150, 14],
+    ['worldMap', 312, 0],
+    ['globe', 252, 172],
+    ['rugCream', 300, 184],
+  ] as [ShopItem, number, number][]
+).map(([item, x, y], i) => ({ id: `show-${i}`, item, x, y, placed: true }));
+
 const isShopItem = (v: unknown): v is ShopItem => typeof v === 'string' && Object.prototype.hasOwnProperty.call(CATALOGUE, v);
 
 function isHomeItem(v: unknown): v is HomeItem {

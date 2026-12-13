@@ -12,6 +12,8 @@ export const REWARD = {
   completionCoins: 2,
   /** After this many focus minutes in one day, new rewards are halved. */
   taperAfterMin: 240,
+  /** Studying at the same time as someone at your table (or your partner): XP and coins grow by this share. */
+  togetherBonus: 0.25,
   seedPrice: 5,
 } as const;
 
@@ -20,6 +22,8 @@ export interface RewardInput {
   completed: boolean;
   /** Active minutes already studied earlier today. */
   minutesToday: number;
+  /** Someone else was focusing with me during this session. */
+  together?: boolean;
 }
 
 export interface RewardResult {
@@ -28,23 +32,23 @@ export interface RewardResult {
   coins: number;
   /** True when part of this session fell past the daily taper. */
   tapered: boolean;
+  /** True when the together bonus was added. */
+  together: boolean;
 }
 
-export function computeReward({ activeMin, completed, minutesToday }: RewardInput): RewardResult {
+export function computeReward({ activeMin, completed, minutesToday, together = false }: RewardInput): RewardResult {
   const minutes = Math.max(0, Math.floor(activeMin));
-  if (minutes < REWARD.minRewardMin) return { minutes, xp: 0, coins: 0, tapered: false };
+  if (minutes < REWARD.minRewardMin) return { minutes, xp: 0, coins: 0, tapered: false, together: false };
 
   const fullMin = Math.max(0, Math.min(minutes, REWARD.taperAfterMin - Math.max(0, minutesToday)));
   const halfMin = minutes - fullMin;
   const effective = fullMin + halfMin / 2;
   const bonus = completed && minutes >= REWARD.bonusMinLength;
 
-  return {
-    minutes,
-    xp: Math.floor(effective * REWARD.xpPerMin) + (bonus ? REWARD.completionXp : 0),
-    coins: Math.floor(effective * REWARD.coinsPerMin) + (completed ? REWARD.completionCoins : 0),
-    tapered: halfMin > 0,
-  };
+  const xp = Math.floor(effective * REWARD.xpPerMin) + (bonus ? REWARD.completionXp : 0);
+  const coins = Math.floor(effective * REWARD.coinsPerMin) + (completed ? REWARD.completionCoins : 0);
+  const k = together ? 1 + REWARD.togetherBonus : 1;
+  return { minutes, xp: Math.floor(xp * k), coins: Math.floor(coins * k), tapered: halfMin > 0, together };
 }
 
 /** Level from total Focus XP. Level 2 at 25 XP (about 50 focus minutes), level 3 at 100, level 4 at 225... */
