@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { hint } from '../hints';
 import { TILE, TIME_SCALE } from '../../config';
 import { bus } from '../events';
 import { gameStore, subjectById } from '../../store/store';
@@ -168,7 +169,7 @@ export function buildTownGarden(api: GardenApi): { its: Interactable[]; update: 
     mySeat = seat;
     setGardenSeat(seat.group);
     if (gameStore.getState().active) gameStore.getState().tagActive({ place: 'garden', seat: GROUP_NAMES[seat.group] });
-    else bus.emit('toast', seat.group === 'arbour' ? 'The arbour table. Press Study now: whoever sits here next can join your timer.' : 'A good spot in the Study Garden. Press Study now to focus right here.');
+    else bus.emit('toast', seat.group === 'arbour' ? `The arbour table. To study, ${hint.study}: whoever sits here next can join your timer.` : `A good spot in the Study Garden. To study right here, ${hint.study}.`);
   };
   for (const seat of GARDEN_SEATS) {
     const stand = standFor(seat);

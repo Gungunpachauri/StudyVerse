@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { touch } from './Hud';
 import { Modal } from './Modal';
 import { gameStore } from '../store/store';
 import { together } from '../net/together';
@@ -175,7 +176,7 @@ export function MapPanel({ onClose }: { onClose: () => void }) {
     <Modal title="Island map" onClose={onClose} wide>
       <canvas ref={ref} className="island-map" width={MAP_W * S} height={MAP_H * S} aria-label="Map of the whole island" />
       <p className="muted map-key">
-        <span className="map-dot you" /> You <span className="map-dot partner" /> Your partner (when online) · The mist clears as you focus. Press M to open or close the map.
+        <span className="map-dot you" /> You <span className="map-dot partner" /> Your partner (when online) · The mist clears as you focus. {touch ? '' : 'Press M to open or close the map.'}
       </p>
     </Modal>
   );

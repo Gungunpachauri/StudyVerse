@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { hint } from '../hints';
 import { bus, hearing, pendingWalk, isTitleUp, isUiBlocking, stick, whereAmI } from '../events';
 import { gameStore, subjectById } from '../../store/store';
 import { setStudyPlace, type StudyPlace } from '../studyPlace';
@@ -349,7 +350,7 @@ export abstract class WorldScene extends Phaser.Scene {
         else v.sprite.play(personAnim(v.key, pose.moving || d > 2 ? 'walk' : 'idle', pose.dir), true);
       }
       v.sprite.setDepth(pose.sitting && typeof pose.z === 'number' ? pose.z : v.sprite.y);
-      v.tag.setPosition(v.sprite.x, v.sprite.y - (pose.sitting && pose.seat === 'lie' ? 18 : PERSON.h));
+      v.tag.setPosition(v.sprite.x, v.sprite.y - (pose.sitting && pose.seat === 'lie' ? 18 : PERSON.h) + (pose.sitting ? this.tagShift(v.sprite.x, v.sprite.y) : 0));
       v.bubble.follow(v.sprite.x, v.tag.y - 9, true);
     }
     for (const [uid, v] of this.views)
@@ -724,7 +725,7 @@ export abstract class WorldScene extends Phaser.Scene {
     const total = s.sessions.reduce((a, x) => a + x.minutes, 0);
     const lines = total
       ? [`Pip: "We've focused ${total} minutes together!"`, 'Pip wiggles happily.', `Pip is level ${levelFromXp(s.xp)}.`]
-      : ['Pip wants to study with you. Pick any seat and press Study now.', 'Pip nuzzles your hand.'];
+      : [`Pip wants to study with you. Sit anywhere and ${hint.study}.`, 'Pip nuzzles your hand.'];
     bus.emit('toast', lines[Math.floor(Math.random() * lines.length)]);
   }
 
@@ -800,7 +801,10 @@ export abstract class WorldScene extends Phaser.Scene {
     this.updateCamera(dt, len > 0 ? vx : 0, len > 0 ? vy : 0);
     this.followStudyLight();
     const lying = this.sitting && this.seatPose === 'lie';
-    this.myTag.setPosition(Math.round(this.player.x), Math.round(this.player.y - (lying ? 18 : PERSON.h)));
+    this.myTag.setPosition(
+      Math.round(this.player.x),
+      Math.round(this.player.y - (lying ? 18 : PERSON.h) + (this.sitting ? this.tagShift(this.player.x, this.player.y) : 0)),
+    );
     this.tagTimer -= dt;
     if (this.tagTimer < 0) {
       this.tagTimer = 0.5;
@@ -957,6 +961,21 @@ export abstract class WorldScene extends Phaser.Scene {
   }
 
   /** Whether someone else is sitting (or lying) at this spot in this scene right now. */
+  /**
+   * Where a seated person's name tag goes, so it never covers the person sharing their seat (the same rule on every
+   * screen): someone sitting just above (a side sofa, a booth) puts the tag under the feet; someone just to the left
+   * (a bench, a front sofa) raises it a line, so the two tags sit staggered instead of on top of each other.
+   */
+  private tagShift(x: number, y: number): number {
+    const sitters: { x: number; y: number }[] = [];
+    if (this.sitting) sitters.push({ x: this.player.x, y: this.player.y });
+    for (const [uid, v] of this.views) if (v.sprite.visible && peers.getState().list.find((p) => p.uid === uid)?.pose?.sitting) sitters.push(v.sprite);
+    const others = sitters.filter((o) => Math.abs(o.x - x) > 0.5 || Math.abs(o.y - y) > 0.5);
+    if (others.some((o) => Math.abs(o.x - x) < 14 && y - o.y > 8 && y - o.y < 44)) return PERSON.h + 14;
+    if (others.some((o) => Math.abs(o.y - y) < 6 && x - o.x > 0 && x - o.x < 30)) return -9;
+    return 0;
+  }
+
   protected partnerAt(x: number, y: number, dx = 6, dy = 6): boolean {
     return someoneSittingAt(this.sceneName(), x, y, dx, dy);
   }

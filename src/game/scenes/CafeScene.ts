@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { hint } from '../hints';
 import { TILE } from '../../config';
 import { bus } from '../events';
 import { gameStore } from '../../store/store';
@@ -137,7 +138,7 @@ export class CafeScene extends WorldScene {
   }
 
   protected onSeated() {
-    if (!gameStore.getState().active) bus.emit('toast', 'A cosy spot. Press Study now to focus right here.');
+    if (!gameStore.getState().active) bus.emit('toast', `A cosy spot. To study right here, ${hint.study}.`);
   }
 
   private order() {

@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { hint } from '../hints';
 import { TILE, TIME_SCALE } from '../../config';
 import { bus } from '../events';
 import { gameStore } from '../../store/store';
@@ -99,7 +100,7 @@ function circle(api: CornerApi, its: Interactable[]) {
     }
     // By day the circle is like any bench: sit and study on your own.
     api.sitOn(s.x, s.y, s.pose, s.y + 2, s.standX, s.standY);
-    if (!gameStore.getState().active) toast('The fire pit is cold, but the logs are as good as any bench. Press F to study here.');
+    if (!gameStore.getState().active) toast(`The fire pit is cold, but the logs are as good as any bench. To study here, ${hint.study}.`);
   };
   CIRCLE.forEach((s, i) =>
     its.push({ x: s.standX, y: s.standY, r: 11, label: s.log ? 'Sit on the log' : 'Sit on the stump', seat: true, act: () => sit(i) }),
@@ -280,7 +281,7 @@ function islet(api: CornerApi, its: Interactable[]) {
         if (api.partnerAt(at.x, at.y, 5, 5)) return toast('Both places on the blanket are taken.');
         api.sitOn(at.x, at.y, 'front', at.y + 1, at.x, at.y - 14);
         live.setState({ islet: true });
-        if (!gameStore.getState().active) toast('Just the two of you, the lanterns and the water. Press F to study together on one timer.');
+        if (!gameStore.getState().active) toast(`Just the two of you, the lanterns and the water. To study together on one timer, ${hint.study}.`);
       },
     }),
   );

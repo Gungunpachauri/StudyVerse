@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { hint } from '../hints';
 import { TILE } from '../../config';
 import { studyPlace } from '../studyPlace';
 import { bus } from '../events';
@@ -369,7 +370,7 @@ export class IslandScene extends WorldScene {
     this.dir = 'up';
     this.pip.setPosition(x + (side < 0 ? -24 : 24), b.y * TILE + 16).setFlipX(side >= 0);
     this.benchBacks[i].setVisible(true);
-    if (!gameStore.getState().active) bus.emit('toast', 'You sit and watch the water for a while. Press R to turn around, F to focus here, E or move to stand up.');
+    if (!gameStore.getState().active) bus.emit('toast', `You sit and watch the water for a while. To study here, ${hint.study}.${hint.turn} ${hint.stand}`);
   }
 
   /** On a bench: turn between watching the view (back to you) and facing you. */

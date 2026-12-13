@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { hint } from '../hints';
 import { TILE } from '../../config';
 import { bus } from '../events';
 import { gameStore } from '../../store/store';
@@ -44,7 +45,7 @@ export function buildHill(api: CornerApi): { its: Interactable[]; update: (dt: n
         api.sitOn(x, y, pose, y + 2, x, y - 14);
         if (gameStore.getState().active) return;
         const night = skyPhase(gameStore.getState().settings.sky) !== 'day';
-        toast(night ? 'You lean back and look up. Every star is a session someone in town finished today.' : 'A quiet spot for a break, or press F to study up here.');
+        toast(night ? 'You lean back and look up. Every star is a session someone in town finished today.' : `A quiet spot for a break. To study up here, ${hint.study}.`);
       },
     });
   for (const b of BLANKETS) {

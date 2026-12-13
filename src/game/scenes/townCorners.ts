@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { hint } from '../hints';
 import { TILE } from '../../config';
 import { bus } from '../events';
 import { gameStore } from '../../store/store';
@@ -185,7 +186,7 @@ function pier(api: CornerApi, its: Interactable[]) {
       act: () => {
         if (api.partnerAt(spot.x, spot.y, 5, 5)) return toast('That lounger is taken. There are six on the deck.');
         api.sitOn(spot.x, spot.y, 'front', by - 13, standX, by - 22);
-        if (!gameStore.getState().active) toast('You lean back and cast out. Press F to study while the line does the waiting: fish bite now and then.');
+        if (!gameStore.getState().active) toast(`You lean back and cast out. ${hint.study[0].toUpperCase() + hint.study.slice(1)} to study while the line does the waiting: fish bite now and then.`);
       },
     });
     return { spot, line, bobber, bob, wait: 20 + Math.random() * 30 };

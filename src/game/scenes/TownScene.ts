@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { hint } from '../hints';
 import { TILE } from '../../config';
 import { bus, pendingWalk, townPicture } from '../events';
 import { studyPlace } from '../studyPlace';
@@ -652,7 +653,7 @@ export class TownScene extends WorldScene {
     // On the shore walk you sit facing the sea.
     if (b.sea) this.turnAround();
     if (!gameStore.getState().active)
-      bus.emit('toast', `You sit and watch ${b.sea ? 'the sea' : i < 2 ? 'the pond' : 'the square'} for a while. Press R to turn around, F to focus here, E or move to stand up.`);
+      bus.emit('toast', `You sit and watch ${b.sea ? 'the sea' : 'the fountain'} for a while. To study here, ${hint.study}.${hint.turn} ${hint.stand}`);
   }
 
   // Outdoors you study at a bench or the blanket you're near; far from any, at the library.
@@ -701,7 +702,7 @@ export class TownScene extends WorldScene {
     if (gameStore.getState().active) return;
     this.hearts(this.player.x, py + 4, 0xffd36e, 5);
     const near = peers.getState().list.filter((p) => p.pose?.scene === 'island' && Math.hypot(p.pose.x - this.player.x, p.pose.y - this.player.y) < 50);
-    bus.emit('toast', near.length ? `A picnic with ${near.map((p) => firstName(p.name)).join(' and ')}. The apples are extra sweet today.` : 'A picnic by the pond. Press Study now to focus out here in the sun.');
+    bus.emit('toast', near.length ? `A picnic with ${near.map((p) => firstName(p.name)).join(' and ')}. The apples are extra sweet today.` : `A picnic blanket. To study out here, ${hint.study}.`);
   }
 
   private goInside(key: 'Library' | 'House' | 'Cafe' | 'Hub', data: { visit?: string; demo?: boolean } = {}) {
