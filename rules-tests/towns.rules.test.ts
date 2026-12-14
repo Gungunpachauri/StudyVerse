@@ -44,18 +44,20 @@ const foundHousehold = (uid: string, hh: string, code: string) =>
     .ref()
     .update({
       [`${T}/households/${hh}/info`]: { name: `${uid}'s house`, founder: uid, createdAt: now() },
-      [`${T}/households/${hh}/members/${uid}`]: true,
+      [`${T}/households/${hh}/members/${uid}`]: '1',
+      [`${T}/households/${hh}/rooms/1`]: uid,
       [`${T}/households/${hh}/invite`]: { code },
       [`${T}/members/${uid}/household`]: hh,
     });
 
 /** A town member joins a household with its code. */
-const joinHousehold = (uid: string, hh: string, code: string) =>
+const joinHousehold = (uid: string, hh: string, code: string, room = '2') =>
   as(uid)
     .ref()
     .update({
       [`${T}/households/${hh}/joinCodes/${uid}`]: code,
-      [`${T}/households/${hh}/members/${uid}`]: true,
+      [`${T}/households/${hh}/members/${uid}`]: room,
+      [`${T}/households/${hh}/rooms/${room}`]: uid,
       [`${T}/members/${uid}/household`]: hh,
     });
 

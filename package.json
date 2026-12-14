@@ -11,7 +11,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --exclude \"rules-tests/**\"",
-    "test:rules": "firebase emulators:exec --only database --project demo-studyverse \"vitest run rules-tests\"",
+    "test:rules": "firebase emulators:exec --only database --project demo-studyverse \"vitest run rules-tests --no-file-parallelism\"",
     "rules": "python scripts/build-rules.py"
   },
   "dependencies": {

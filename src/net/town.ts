@@ -145,7 +145,7 @@ function watchHousehold(townId: string, hh: string) {
       const v = snap.val() as { name?: string; founder?: string; plot?: string } | null;
       patch({ name: v?.name ?? 'A house', founder: v?.founder ?? '', plot: v?.plot ?? null });
     }),
-    onValue(ref(db, `${T(townId)}/households/${hh}/members`), (snap) => patch({ members: Object.keys((snap.val() as Record<string, true>) ?? {}) })),
+    onValue(ref(db, `${T(townId)}/households/${hh}/members`), (snap) => patch({ members: Object.keys((snap.val() as Record<string, unknown>) ?? {}) })),
   ];
 }
 
@@ -288,20 +288,28 @@ export async function foundHousehold(name: string) {
   const hh = newId(8);
   await update(ref(d), {
     [`${T(townId)}/households/${hh}/info`]: { name: clean(name, `${me.name.split(' ')[0]}'s house`), founder: me.uid, createdAt: Date.now() },
-    [`${T(townId)}/households/${hh}/members/${me.uid}`]: true,
+    [`${T(townId)}/households/${hh}/members/${me.uid}`]: '1',
+    [`${T(townId)}/households/${hh}/rooms/1`]: me.uid,
     [`${T(townId)}/households/${hh}/invite`]: { code: newCode() },
     [`${T(townId)}/members/${me.uid}/household`]: hh,
     [`users/${me.uid}/household`]: hh,
   });
 }
 
-/** Move into a household with its code. */
+/** The rooms of a household (one per resident, at most four): room number -> uid. */
+const HOUSE_ROOMS = ['1', '2', '3', '4'];
+
+/** Move into a household with its code, taking the first free room (a house holds four). */
 export async function joinHousehold(hh: string, code: string): Promise<boolean> {
   const { d, me, townId } = needTown();
   try {
+    const taken = ((await get(ref(d, `${T(townId)}/households/${hh}/rooms`))).val() as Record<string, string> | null) ?? {};
+    const room = HOUSE_ROOMS.find((n) => !taken[n]);
+    if (!room) return false;
     await update(ref(d), {
       [`${T(townId)}/households/${hh}/joinCodes/${me.uid}`]: code,
-      [`${T(townId)}/households/${hh}/members/${me.uid}`]: true,
+      [`${T(townId)}/households/${hh}/members/${me.uid}`]: room,
+      [`${T(townId)}/households/${hh}/rooms/${room}`]: me.uid,
       [`${T(townId)}/members/${me.uid}/household`]: hh,
       [`users/${me.uid}/household`]: hh,
     });
@@ -317,7 +325,9 @@ export async function leaveHousehold() {
   const { d, me, townId } = needTown();
   const hh = myMember()?.household;
   if (!hh) return;
+  const room = (await get(ref(d, `${T(townId)}/households/${hh}/members/${me.uid}`))).val() as string | null;
   await update(ref(d), {
+    ...(typeof room === 'string' ? { [`${T(townId)}/households/${hh}/rooms/${room}`]: null } : {}),
     [`${T(townId)}/households/${hh}/members/${me.uid}`]: null,
     [`${T(townId)}/members/${me.uid}/household`]: null,
     [`users/${me.uid}/household`]: null,
@@ -356,6 +366,10 @@ export async function removeMember(uid: string) {
   const { d, townId } = needTown();
   const member = town.getState().members.find((m) => m.uid === uid);
   const patch: Record<string, unknown> = { [`${T(townId)}/members/${uid}`]: null, [`${T(townId)}/banned/${uid}`]: true };
-  if (member?.household) patch[`${T(townId)}/households/${member.household}/members/${uid}`] = null;
+  if (member?.household) {
+    patch[`${T(townId)}/households/${member.household}/members/${uid}`] = null;
+    const room = (await get(ref(d, `${T(townId)}/households/${member.household}/members/${uid}`))).val();
+    if (typeof room === 'string') patch[`${T(townId)}/households/${member.household}/rooms/${room}`] = null;
+  }
   await update(ref(d), patch);
 }
