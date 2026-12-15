@@ -4,6 +4,7 @@ import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import { firebaseConfigured, inviteFromUrl, inviteLink, joinIsland, signIn, signOutPlayer, watchMe, type Me, type Seat } from '../net/firebase';
 import { startTogether, stopTogether, together } from '../net/together';
+import { startCloud, stopCloud } from '../net/cloudSave';
 import { clearInviteFromUrl, inviteFromUrl as townInviteFromUrl, startTown, stopTown, town, townsEnabled } from '../net/town';
 
 const NOT_JOINED = {
@@ -29,9 +30,12 @@ export function AccountSession() {
         if (townsEnabled) {
           // Towns (test town for now): find my town; an invite link opens the town panel to join.
           if (!m) {
+            stopCloud();
             stopTown();
             return;
           }
+          // My account and cloud save first, so the town sees my latest look and progress.
+          await startCloud(m);
           await startTown(m).catch((e) => console.warn('[studyverse] town', e));
           // An invite opens the town panel to join, unless I'm already in that town (an old link opened again).
           const inv = townInviteFromUrl();

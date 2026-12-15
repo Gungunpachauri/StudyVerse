@@ -21,7 +21,7 @@ const COMMON_FLOWERS: FlowerKind[] = ['rose', 'tulip', 'sun', 'bell'];
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
-function fresh(): SaveData {
+export function fresh(): SaveData {
   return {
     version: 2,
     createdAt: Date.now(),
