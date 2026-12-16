@@ -688,6 +688,11 @@ export function setBlocked(uid: string, on: boolean) {
   live.setState({ blocked: on ? [...blocked, uid] : blocked });
   savePrefs();
 }
+/** Mute and block lists from my account (src/net/friends.ts keeps them in step on every device). */
+export function applyPrefs(muted: string[], blocked: string[]) {
+  live.setState({ muted, blocked });
+  savePrefs();
+}
 
 // ---------------- mailboxes and the noticeboard ----------------
 

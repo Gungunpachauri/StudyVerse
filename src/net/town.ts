@@ -156,6 +156,8 @@ function watchTown(townId: string) {
   const d = db;
   const uid = town.getState().me?.uid;
   town.setState({ ...EMPTY, townId });
+  // My public profile says which town I live in (friends see "in another town").
+  if (uid) void update(ref(d, `profiles/${uid}`), { town: townId }).catch(() => {});
   const fail = () => {
     // The rules stopped letting me read the town: I was removed (or it never let me in). When someone else
     // signs in on this device, the old player's listeners are refused too; that is not a removal.

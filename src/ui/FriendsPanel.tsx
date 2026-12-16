@@ -1,0 +1,163 @@
+import { useState } from 'react';
+import { useStore } from 'zustand';
+import { Face } from './Face';
+import { Modal } from './Modal';
+import { bus } from '../game/events';
+import { town } from '../net/town';
+import { live } from '../net/townLive';
+import { acceptFriend, addFriend, block, cancelRequest, declineFriend, friends, mute, unfriend, type Profile } from '../net/friends';
+
+/** Online and in my town, from the town's presence (friends elsewhere show as "in another town"). */
+function whereText(f: Profile, people: Record<string, { online?: boolean }>, myTown: string | null): string {
+  const p = people[f.uid];
+  if (p) return p.online ? 'online in town' : 'offline';
+  return f.town && f.town !== myTown ? 'in another town' : '';
+}
+
+/** My friends, requests waiting for me, and the people I blocked. */
+export function FriendsPanel({ onClose }: { onClose: () => void }) {
+  const s = useStore(friends);
+  const people = useStore(live, (l) => l.people);
+  const t = useStore(town);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [sure, setSure] = useState<string | null>(null);
+
+  const act = async (uid: string, fn: () => Promise<unknown>) => {
+    setBusy(uid);
+    try {
+      await fn();
+    } finally {
+      setBusy(null);
+      setSure(null);
+    }
+  };
+  const ask = async (uid: string) => {
+    const ok = await addFriend(uid);
+    bus.emit('toast', ok ? 'Friend request sent.' : 'Could not send that request.');
+  };
+
+  if (!s.me) {
+    return (
+      <Modal title="Friends" onClose={onClose}>
+        <p>Sign in to make friends. Friends can chat with you, visit your house and move in.</p>
+      </Modal>
+    );
+  }
+
+  const friendIds = new Set(s.friends.map((f) => f.uid));
+  const blockedIds = new Set(s.blocked.map((b) => b.uid));
+  const askedMe = new Set(s.requests.map((r) => r.uid));
+  const townmates = t.members.filter((m) => m.uid !== s.me && !friendIds.has(m.uid) && !blockedIds.has(m.uid) && !askedMe.has(m.uid));
+
+  return (
+    <Modal title="Friends" onClose={onClose}>
+      {s.requests.length > 0 && (
+        <>
+          <h3>Wants to be friends</h3>
+          <ul className="town-list people">
+            {s.requests.map((r) => (
+              <li key={r.uid}>
+                <b>{r.name}</b>
+                <span className="people-tools">
+                  <button className="small" disabled={busy === r.uid} onClick={() => act(r.uid, () => acceptFriend(r.uid))}>
+                    Accept
+                  </button>
+                  <button className="ghost small" disabled={busy === r.uid} onClick={() => act(r.uid, () => declineFriend(r.uid))}>
+                    Not now
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      <h3>My friends</h3>
+      {s.friends.length === 0 ? (
+        <p className="hint">No friends yet. Ask someone from your town below, or from the people list in the town panel.</p>
+      ) : (
+        <ul className="town-list people">
+          {s.friends.map((f) => {
+            const where = whereText(f, people, t.townId);
+            const muted = s.muted.includes(f.uid);
+            return (
+              <li key={f.uid}>
+                {f.look ? <Face look={f.look} size={28} /> : <span className={`dot${people[f.uid]?.online ? ' on' : ''}`} aria-hidden="true" />}
+                <b>{f.name}</b> {where && <span className="muted">{where}</span>}
+                <span className="people-tools">
+                  <button className="ghost small" aria-pressed={muted} onClick={() => void mute(f.uid, !muted)}>
+                    {muted ? 'Unmute' : 'Mute'}
+                  </button>
+                  {sure === f.uid ? (
+                    <>
+                      <button className="ghost small" disabled={busy === f.uid} onClick={() => act(f.uid, () => unfriend(f.uid))}>
+                        Yes, unfriend
+                      </button>
+                      <button className="ghost small" onClick={() => setSure(null)}>
+                        Keep
+                      </button>
+                    </>
+                  ) : (
+                    <button className="ghost small" onClick={() => setSure(f.uid)}>
+                      Unfriend
+                    </button>
+                  )}
+                  <button className="ghost small" disabled={busy === f.uid} onClick={() => act(f.uid, () => block(f.uid, true))}>
+                    Block
+                  </button>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {townmates.length > 0 && (
+        <>
+          <h3>People in your town</h3>
+          <ul className="town-list people">
+            {townmates.map((m) => {
+              const sent = s.sent.includes(m.uid);
+              return (
+                <li key={m.uid}>
+                  <span className={`dot${people[m.uid]?.online ? ' on' : ''}`} aria-hidden="true" />
+                  <b>{m.name}</b>
+                  <span className="people-tools">
+                    {sent ? (
+                      <button className="ghost small" disabled={busy === m.uid} onClick={() => act(m.uid, () => cancelRequest(m.uid))}>
+                        Asked · take back
+                      </button>
+                    ) : (
+                      <button className="small" disabled={busy === m.uid} onClick={() => act(m.uid, () => ask(m.uid))}>
+                        Add friend
+                      </button>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+
+      {s.blocked.length > 0 && (
+        <>
+          <h3>Blocked</h3>
+          <ul className="town-list people">
+            {s.blocked.map((b) => (
+              <li key={b.uid}>
+                <b>{b.name}</b>
+                <span className="people-tools">
+                  <button className="ghost small" disabled={busy === b.uid} onClick={() => act(b.uid, () => block(b.uid, false))}>
+                    Unblock
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p className="hint">Mute: you stop seeing their chat. Block: you stop seeing them, and they can't message you, ask to be friends, invite you or talk to you by voice. Only you know, and it follows your account to every device.</p>
+    </Modal>
+  );
+}

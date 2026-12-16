@@ -27,6 +27,7 @@ import {
   townGoal,
 } from '../net/townLive';
 import { Modal } from './Modal';
+import { addFriend, block, friends, mute } from '../net/friends';
 import { GroupPlanForm, InviteSelect, startText } from './groupPlan';
 import { useNow } from './useNow';
 
@@ -481,8 +482,12 @@ export function LiveNotes() {
 export function PeopleList() {
   const s = useStore(live);
   const t = useStore(town);
+  const f = useStore(friends);
   const me = t.me?.uid;
   const others = t.members.filter((m) => m.uid !== me);
+  // Signed in: mute and block go to my account (every device); otherwise this device only.
+  const doMute = (uid: string, on: boolean) => (f.me ? void mute(uid, on) : setMuted(uid, on));
+  const doBlock = (uid: string, on: boolean) => (f.me ? void block(uid, on) : setBlocked(uid, on));
   if (!others.length) return null;
   return (
     <>
@@ -500,10 +505,16 @@ export function PeopleList() {
               <span className="muted">{p?.online ? `online · ${placeText(p.place)}` : 'offline'}</span>
               {studiedToday(m.uid) && <span className="tag">studied today</span>}
               <span className="people-tools">
-                <button className="ghost small" aria-pressed={muted} onClick={() => setMuted(m.uid, !muted)}>
+                {f.me && !blocked && !f.friends.some((x) => x.uid === m.uid) && (
+                  <button className="small" disabled={f.sent.includes(m.uid)} onClick={() => void addFriend(m.uid).then((ok) => bus.emit('toast', ok ? 'Friend request sent.' : 'Could not send that request.'))}>
+                    {f.sent.includes(m.uid) ? 'Asked' : f.requests.some((r) => r.uid === m.uid) ? 'Accept friend' : 'Add friend'}
+                  </button>
+                )}
+                {f.friends.some((x) => x.uid === m.uid) && <span className="tag">friend</span>}
+                <button className="ghost small" aria-pressed={muted} onClick={() => doMute(m.uid, !muted)}>
                   {muted ? 'Unmute' : 'Mute'}
                 </button>
-                <button className="ghost small" aria-pressed={blocked} onClick={() => setBlocked(m.uid, !blocked)}>
+                <button className="ghost small" aria-pressed={blocked} onClick={() => doBlock(m.uid, !blocked)}>
                   {blocked ? 'Unblock' : 'Block'}
                 </button>
               </span>

@@ -14,6 +14,7 @@ import { TownMapPanel } from './ui/TownMapPanel';
 import { ShopPanel } from './ui/ShopPanel';
 import { DecorBar } from './ui/DecorBar';
 import { ChatBox } from './ui/ChatBox';
+import { FriendsPanel } from './ui/FriendsPanel';
 import { TownPanel } from './ui/TownPanel';
 import { KnockCard, LiveNotes, MailPanel, NoticePanel, useGroupReminders } from './ui/TownSocial';
 import { townsEnabled } from './net/town';
@@ -26,7 +27,7 @@ import { CampfireBar, CampfireCall, CampfireSign, FireBreak, FireLitNotes, Night
 import { sound } from './ui/sound';
 import { FirstVisit } from './ui/FirstVisit';
 
-type Panel = 'study' | 'journal' | 'look' | 'map' | 'shop' | 'town' | 'notices' | 'mail' | 'libcard' | 'menu' | 'gsign' | 'gcrate' | 'freeplot' | 'mistwood' | 'campfire' | 'firebreak' | 'sky' | null;
+type Panel = 'study' | 'journal' | 'look' | 'map' | 'shop' | 'town' | 'friends' | 'notices' | 'mail' | 'libcard' | 'menu' | 'gsign' | 'gcrate' | 'freeplot' | 'mistwood' | 'campfire' | 'firebreak' | 'sky' | null;
 
 export function App() {
   useGroupReminders();
@@ -134,7 +135,7 @@ export function App() {
     else if (s === 'map') setPanel('map');
     else if (s === 'journal') setPanel('journal');
     else if (s === 'bag') setPanel('shop');
-    else if (s === 'friends') townsEnabled && setPanel('town');
+    else if (s === 'friends') townsEnabled && setPanel('friends');
     else if (s === 'emote') setEmoting((x) => !x);
     else if (s === 'decorate' && scene === 'house') setPanel('shop');
   };
@@ -159,6 +160,7 @@ export function App() {
       {panel === 'map' && (townsEnabled ? <TownMapPanel onClose={() => setPanel(null)} /> : <MapPanel onClose={() => setPanel(null)} />)}
       {panel === 'shop' && <ShopPanel onClose={() => setPanel(null)} />}
       {panel === 'town' && <TownPanel onClose={() => setPanel(null)} />}
+      {panel === 'friends' && <FriendsPanel onClose={() => setPanel(null)} />}
       {panel === 'notices' && <NoticePanel kind={board} onClose={() => setPanel(null)} />}
       {panel === 'libcard' && <LibraryCard onClose={() => setPanel(null)} />}
       {panel === 'menu' && <CafeMenu onClose={() => setPanel(null)} />}
