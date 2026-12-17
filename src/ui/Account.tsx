@@ -6,6 +6,7 @@ import { firebaseConfigured, inviteFromUrl, inviteLink, joinIsland, signIn, sign
 import { startTogether, stopTogether, together } from '../net/together';
 import { startCloud, stopCloud } from '../net/cloudSave';
 import { startFriends, stopFriends } from '../net/friends';
+import { startDms, stopDms } from '../net/dms';
 import { clearInviteFromUrl, inviteFromUrl as townInviteFromUrl, startTown, stopTown, town, townsEnabled } from '../net/town';
 
 const NOT_JOINED = {
@@ -33,12 +34,14 @@ export function AccountSession() {
           if (!m) {
             stopCloud();
             stopFriends();
+            stopDms();
             stopTown();
             return;
           }
           // My account and cloud save first, so the town sees my latest look and progress.
           await startCloud(m);
           startFriends(m);
+          startDms(m);
           await startTown(m).catch((e) => console.warn('[studyverse] town', e));
           // An invite opens the town panel to join, unless I'm already in that town (an old link opened again).
           const inv = townInviteFromUrl();

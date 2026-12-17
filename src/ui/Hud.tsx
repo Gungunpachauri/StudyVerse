@@ -8,6 +8,8 @@ import type { SkyMode } from '../store/types';
 import { myLook, say, together } from '../net/together';
 import { peers, type Peer } from '../net/peers';
 import { townsEnabled } from '../net/town';
+import { friends } from '../net/friends';
+import { dms } from '../net/dms';
 import { emoteOf, EMOTE_COUNT } from '../game/world/bubble';
 import { Account, AccountSession } from './Account';
 import { Joystick } from './Joystick';
@@ -234,6 +236,8 @@ export function EmotePicker({ onClose }: { onClose: () => void }) {
 
 /** E: the satchel bar, one button and key for each thing you can do. */
 function SatchelBar({ onPick, atHome }: { onPick: (s: Satchel) => void; atHome: boolean }) {
+  // Friend requests and unread messages wait on the Friends button.
+  const news = useStore(friends, (f) => f.requests.length) + useStore(dms, (d) => Object.keys(d.unread).length);
   return (
     <nav className="satchel" aria-label="Actions">
       {SATCHEL.filter((s) => (s.id === 'decorate' ? atHome : s.id === 'friends' ? townsEnabled : true)).map((s) => (
@@ -241,6 +245,11 @@ function SatchelBar({ onPick, atHome }: { onPick: (s: Satchel) => void; atHome: 
           <span className="key">{s.key}</span>
           <Icon name={s.icon} />
           <span className="slot-label">{s.label}</span>
+          {s.id === 'friends' && news > 0 && (
+            <span className="slot-news" aria-label={`${news} new`}>
+              {news}
+            </span>
+          )}
         </button>
       ))}
     </nav>

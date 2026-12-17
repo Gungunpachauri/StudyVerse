@@ -3203,3 +3203,72 @@ textarea {
   flex: none;
   padding-top: 8px;
 }
+
+/* ---------- friends: news badge and private chat ---------- */
+.slot-news {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  display: grid;
+  place-items: center;
+  background: var(--rose);
+  color: #fff;
+  border: 2px solid var(--plum-d);
+  font-family: var(--f-display);
+  font-size: 12px;
+  line-height: 1;
+}
+.dm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: min(48vh, 360px);
+  overflow-y: auto;
+  margin: 10px 0;
+  padding: 8px;
+  background: var(--paper-2);
+  border: 2px solid var(--paper-3);
+}
+.dm {
+  align-self: flex-start;
+  max-width: 80%;
+  background: var(--parchment);
+  border: 2px solid var(--wood-l);
+  padding: 4px 8px;
+}
+.dm.mine {
+  align-self: flex-end;
+  background: #e9f3dc;
+  border-color: var(--leaf-l);
+}
+.dm p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dm small {
+  display: flex;
+  gap: 8px;
+  font-size: 11px;
+  opacity: 0.7;
+}
+.dm small .link {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  font-size: 11px;
+  text-decoration: underline;
+  cursor: pointer;
+  color: inherit;
+}
+.dm-form {
+  display: flex;
+  gap: 6px;
+}
+.dm-form input {
+  flex: 1;
+  min-width: 0;
+}
