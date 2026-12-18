@@ -17,6 +17,7 @@ import { ChatBox } from './ui/ChatBox';
 import { FriendsPanel } from './ui/FriendsPanel';
 import { TownChatPanel } from './ui/TownChatPanel';
 import { HouseBar } from './ui/HouseBar';
+import { CommunityPanel } from './ui/CommunityPanel';
 import { TownPanel } from './ui/TownPanel';
 import { KnockCard, LiveNotes, MailPanel, NoticePanel, useGroupReminders } from './ui/TownSocial';
 import { townsEnabled } from './net/town';
@@ -29,7 +30,7 @@ import { CampfireBar, CampfireCall, CampfireSign, FireBreak, FireLitNotes, Night
 import { sound } from './ui/sound';
 import { FirstVisit } from './ui/FirstVisit';
 
-type Panel = 'study' | 'journal' | 'look' | 'map' | 'shop' | 'town' | 'friends' | 'townchat' | 'notices' | 'mail' | 'libcard' | 'menu' | 'gsign' | 'gcrate' | 'freeplot' | 'mistwood' | 'campfire' | 'firebreak' | 'sky' | null;
+type Panel = 'study' | 'journal' | 'look' | 'map' | 'shop' | 'town' | 'friends' | 'townchat' | 'community' | 'notices' | 'mail' | 'libcard' | 'menu' | 'gsign' | 'gcrate' | 'freeplot' | 'mistwood' | 'campfire' | 'firebreak' | 'sky' | null;
 
 export function App() {
   useGroupReminders();
@@ -56,6 +57,7 @@ export function App() {
     const offShop = bus.on('open-shop', () => setPanel('shop'));
     const offTown = bus.on('open-town', () => setPanel('town'));
     const offTownChat = bus.on('open-town-chat', () => setPanel('townchat'));
+    const offCommunity = bus.on('open-community', () => setPanel('community'));
     const offScene = bus.on('scene', setScene);
     const offNotices = bus.on('open-notices', (k) => {
       setBoard(k || 'crier');
@@ -111,6 +113,7 @@ export function App() {
       offShop();
       offTown();
       offTownChat();
+      offCommunity();
       offScene();
       offNotices();
       offCard();
@@ -167,6 +170,7 @@ export function App() {
       {panel === 'town' && <TownPanel onClose={() => setPanel(null)} />}
       {panel === 'friends' && <FriendsPanel onClose={() => setPanel(null)} />}
       {panel === 'townchat' && <TownChatPanel onClose={() => setPanel(null)} />}
+      {panel === 'community' && <CommunityPanel onClose={() => setPanel(null)} />}
       {panel === 'notices' && <NoticePanel kind={board} onClose={() => setPanel(null)} />}
       {panel === 'libcard' && <LibraryCard onClose={() => setPanel(null)} />}
       {panel === 'menu' && <CafeMenu onClose={() => setPanel(null)} />}

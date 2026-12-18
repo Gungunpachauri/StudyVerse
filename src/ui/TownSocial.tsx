@@ -28,6 +28,7 @@ import {
 } from '../net/townLive';
 import { Modal } from './Modal';
 import { addFriend, block, friends, mute } from '../net/friends';
+import { giveStamp } from '../net/community';
 import { GroupPlanForm, InviteSelect, startText } from './groupPlan';
 import { useNow } from './useNow';
 
@@ -118,6 +119,7 @@ export function NoticePanel({ kind = 'crier', onClose }: { kind?: BoardKind; onC
             )
           )}
           {kind === 'rally' && <p className="board-hint">Plan a group session at the Town Crier in the square.</p>}
+          {t.townId && kind === 'crier' && <button onClick={() => (onClose(), bus.emit('open-community'))}>Clubs and events</button>}
           <button onClick={onClose}>
             Close <kbd>Esc</kbd>
           </button>
@@ -511,6 +513,11 @@ export function PeopleList() {
                   </button>
                 )}
                 {f.friends.some((x) => x.uid === m.uid) && <span className="tag">friend</span>}
+                {f.me && !blocked && studiedToday(m.uid) && studiedToday(f.me) && (
+                  <button className="ghost small" onClick={() => void giveStamp(m.uid).then((ok) => bus.emit('toast', ok ? `You gave ${m.name.split(' ')[0]} a study stamp.` : 'You already gave them a stamp today.'))}>
+                    Give stamp
+                  </button>
+                )}
                 <button className="ghost small" aria-pressed={muted} onClick={() => doMute(m.uid, !muted)}>
                   {muted ? 'Unmute' : 'Mute'}
                 </button>

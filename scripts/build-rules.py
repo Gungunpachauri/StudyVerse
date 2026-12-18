@@ -356,6 +356,55 @@ town = {
             ".validate": "newData.val() === now && (!data.exists() || now >= data.val() + 2000)",
         },
     },
+    # Clubs: anyone starts one; members join and leave for themselves; the starter or a moderator closes it.
+    "clubs": {
+        ".read": TM,
+        "$id": {
+            ".write": f"(!data.exists() && newData.child('by').val() === auth.uid && {TM}) || (!newData.exists() && ((({TM}) && data.child('by').val() === auth.uid) || {MOD}))",
+            ".validate": "newData.hasChildren(['by', 'name', 'title', 'at'])",
+            "by": {".validate": "newData.isString()"},
+            "name": {".validate": name()},
+            "title": {".validate": text(40)},
+            "about": {".validate": "newData.isString() && newData.val().length <= 120"},
+            "meets": {".validate": "newData.isString() && newData.val().length <= 60"},
+            "at": {".validate": at_now()},
+            "members": {"$uid": {".write": f"$uid === auth.uid && {TM}", ".validate": "newData.val() === true"}},
+            **NOTHING_ELSE,
+        },
+    },
+    # Study stamps: stamps/<to>/<from>/<day>, one a day from each person, after studying together. The receiver can
+    # quietly say no (remove it); a block stops them.
+    "stamps": {
+        ".read": TM,
+        "$to": {
+            "$from": {
+                "$day": {
+                    ".write": f"($from === auth.uid && $to !== $from && {TM} && {T}.child('members').child($to).exists() && !{blocked_by('$to')} && !data.exists()) || ($to === auth.uid && !newData.exists())",
+                    ".validate": "$day.matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/) && newData.hasChildren(['name', 'at'])",
+                    "name": {".validate": name()},
+                    "what": {".validate": "newData.isString() && newData.val().length <= 40"},
+                    "at": {".validate": at_now()},
+                    **NOTHING_ELSE,
+                },
+            },
+        },
+    },
+    # Events on the noticeboard (a quiz night, a walk, a festival): within 30 days; people say "going" for themselves.
+    "events": {
+        ".read": TM,
+        "$id": {
+            ".write": f"(!data.exists() && newData.child('by').val() === auth.uid && {TM}) || (!newData.exists() && ((({TM}) && data.child('by').val() === auth.uid) || {MOD}))",
+            ".validate": "newData.hasChildren(['by', 'name', 'title', 'at'])",
+            "by": {".validate": "newData.isString()"},
+            "name": {".validate": name()},
+            "title": {".validate": text(60)},
+            "place": {".validate": "newData.isString() && newData.val().length <= 40"},
+            "club": {".validate": "newData.isString() && newData.val().length <= 40"},
+            "at": {".validate": "newData.isNumber() && newData.val() >= now - 3600000 && newData.val() <= now + 2592000000"},
+            "going": {"$uid": {".write": f"$uid === auth.uid && {TM}", ".validate": "newData.val() === true"}},
+            **NOTHING_ELSE,
+        },
+    },
     # Group sessions planned on the noticeboard for the library's long table. Members plan them as themselves and say
     # "I'm in" for themselves; the planner or the owner cancels one.
     "groups": {

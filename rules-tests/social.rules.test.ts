@@ -272,4 +272,24 @@ describe('calendar, promises, clubs, stamps and events', () => {
     await assertSucceeds(as('noor').ref(`${H}/promises/p1/kept/noor`).set(true));
     await assertFails(as('rohan').ref(`${H}/promises/p1/who/rohan`).set(true));
   });
+  it('clubs and events: start as yourself, join for yourself', async () => {
+    await openTown('mira', 'noor');
+    await assertSucceeds(as('mira').ref(`${T}/clubs/k1`).set({ by: 'mira', name: 'Mira', title: 'Early birds', at: now(), meets: '7 am daily' }));
+    await assertSucceeds(as('noor').ref(`${T}/clubs/k1/members/noor`).set(true));
+    await assertFails(as('noor').ref(`${T}/clubs/k1/members/mira`).set(true));
+    await assertFails(as('noor').ref(`${T}/clubs/k1`).remove());
+    await assertSucceeds(as('noor').ref(`${T}/events/e1`).set({ by: 'noor', name: 'Noor', title: 'Quiz night', at: now() + 86400000, place: 'cafe' }));
+    await assertFails(as('noor').ref(`${T}/events/e2`).set({ by: 'noor', name: 'Noor', title: 'Too far', at: now() + 40 * 86400000 }));
+    await assertSucceeds(as('mira').ref(`${T}/events/e1/going/mira`).set(true));
+  });
+  it('stamps: one a day from each person; the receiver can say no; a block stops them', async () => {
+    await openTown('mira', 'noor');
+    const st = { name: 'Mira', at: now(), what: 'Biology' };
+    await assertSucceeds(as('mira').ref(`${T}/stamps/noor/mira/2026-12-19`).set(st));
+    await assertFails(as('mira').ref(`${T}/stamps/noor/mira/2026-12-19`).set(st));
+    await assertFails(as('mira').ref(`${T}/stamps/mira/mira/2026-12-19`).set(st));
+    await assertSucceeds(as('noor').ref(`${T}/stamps/noor/mira/2026-12-19`).remove());
+    await seed('blocks/noor/mira', true);
+    await assertFails(as('mira').ref(`${T}/stamps/noor/mira/2026-12-20`).set(st));
+  });
 });
