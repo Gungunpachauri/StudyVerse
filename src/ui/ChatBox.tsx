@@ -4,6 +4,7 @@ import { useStore } from 'zustand';
 import { peers } from '../net/peers';
 import { townsEnabled } from '../net/town';
 import { live } from '../net/townLive';
+import { bus } from '../game/events';
 
 /** The line you type to say something; it appears in a bubble over your character (and on your partner's screen). */
 export function ChatBox({ onClose }: { onClose: () => void }) {
@@ -56,7 +57,17 @@ export function ChatBox({ onClose }: { onClose: () => void }) {
         aria-label="Chat message"
       />
       <button type="submit">Say</button>
-      <small>{hint} Enter sends, Esc closes.</small>
+      <small>
+        {hint} Enter sends, Esc closes.
+        {townsEnabled && (
+          <>
+            {' '}
+            <button type="button" className="link" onMouseDown={(e) => e.preventDefault()} onClick={() => (onClose(), bus.emit('open-town-chat'))}>
+              Town chat
+            </button>
+          </>
+        )}
+      </small>
     </form>
   );
 }

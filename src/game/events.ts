@@ -27,6 +27,7 @@ export interface BusEvents {
   'open-shop': void;
   /** Game → UI: open the town panel. */
   'open-town': void;
+  'open-town-chat': void;
   /** Game → UI: the noticeboard in the town square. */
   /** Which board: the Town Crier (default), the hub's Rally Board, or its Pin Wall. */
   'open-notices': 'crier' | 'rally' | 'pinwall' | void;

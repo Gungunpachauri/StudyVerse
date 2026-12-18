@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { friends } from '../../net/friends';
 import { hint } from '../hints';
 import { bus, hearing, pendingWalk, isTitleUp, isUiBlocking, stick, whereAmI } from '../events';
 import { gameStore, subjectById } from '../../store/store';
@@ -322,7 +323,8 @@ export abstract class WorldScene extends Phaser.Scene {
       tagLook(v.tag, p.name.split(' ')[0], this.peerTagStatus(p), false);
       if (p.say && p.say.at !== v.lastSay) {
         v.lastSay = p.say.at;
-        if (emoteOf(p.say.text) !== null || this.hears(p)) v.bubble.say(p.say.text);
+        // Speech bubbles can be turned off (account setting); emotes always show.
+        if (emoteOf(p.say.text) !== null || (friends.getState().bubbles && this.hears(p))) v.bubble.say(p.say.text);
       }
       const pose = p.pose;
       const here = !!pose && pose.scene === scene;

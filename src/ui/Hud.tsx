@@ -7,7 +7,8 @@ import { game, minutesOn, useGame } from '../store/store';
 import type { SkyMode } from '../store/types';
 import { myLook, say, together } from '../net/together';
 import { peers, type Peer } from '../net/peers';
-import { townsEnabled } from '../net/town';
+import { town, townsEnabled } from '../net/town';
+import { townChat, visibleMsgs } from '../net/townChat';
 import { friends } from '../net/friends';
 import { dms } from '../net/dms';
 import { emoteOf, EMOTE_COUNT } from '../game/world/bubble';
@@ -115,6 +116,7 @@ function TownStrip({ scene }: { scene: BusEvents['scene'] }) {
       {menu && (
         <div className="strip-menu" onClick={(e) => (e.target as HTMLElement).closest('button') && !(e.target as HTMLElement).closest('.account') && setMenu(false)}>
           {townsEnabled && <button onClick={() => bus.emit('open-town')}>Town</button>}
+          {townsEnabled && <button onClick={() => bus.emit('open-town-chat')}>Town chat</button>}
           <button onClick={() => game().setSky(SKY_NEXT[sky])}>{SKY_LABEL[sky]}</button>
           <Account />
         </div>
@@ -182,9 +184,15 @@ function ChatLog({ onChat }: { onChat: () => void }) {
     const offMe = together.subscribe((s, prev) => {
       if (s.mySay && s.mySay !== prev.mySay) add('You', s.mySay.text, Date.now());
     });
+    // New town chat lines show here too (not my own; not from people I muted or blocked).
+    const offTown = townChat.subscribe((s, prev) => {
+      const me = town.getState().me?.uid;
+      for (const m of visibleMsgs(s.msgs)) if (m.uid !== me && Date.now() - m.at < 15000 && !prev.msgs.some((x) => x.id === m.id)) add(`Town · ${m.name.split(' ')[0]}`, m.text, m.at);
+    });
     return () => {
       offPeers();
       offMe();
+      offTown();
     };
   }, []);
   const fresh = lines.filter((l) => now - l.at < 20000);
