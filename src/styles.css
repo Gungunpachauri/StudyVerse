@@ -3272,3 +3272,22 @@ textarea {
   flex: 1;
   min-width: 0;
 }
+.house-bar {
+  position: absolute;
+  top: calc(max(10px, env(safe-area-inset-top)) + 70px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: min(92vw, 560px);
+  padding: 6px 10px;
+  background: var(--parchment);
+  border: 2px solid var(--plum);
+  z-index: 5;
+}
+.house-bar small {
+  font-size: 12px;
+}

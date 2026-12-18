@@ -247,3 +247,29 @@ describe('four-room houses', () => {
   });
 });
 
+describe('calendar, promises, clubs, stamps and events', () => {
+  const H = `${T}/households/h1`;
+  const house = async () => {
+    await openTown('mira', 'noor', 'rohan');
+    await seed(`${H}/members`, { mira: '1', noor: '2' });
+    await seed(`${H}/rooms`, { 1: 'mira', 2: 'noor' });
+    await seed(`${T}/members/mira/household`, 'h1');
+    await seed(`${T}/members/noor/household`, 'h1');
+  };
+  it('residents share a calendar; neighbours cannot see or add to it', async () => {
+    await house();
+    const plan = { by: 'mira', name: 'Mira', title: 'Exam revision', at: now() + 3600000, min: 90 };
+    await assertSucceeds(as('mira').ref(`${H}/calendar/c1`).set(plan));
+    await assertFails(as('rohan').ref(`${H}/calendar/c2`).set({ ...plan, by: 'rohan' }));
+    await assertFails(as('rohan').ref(`${H}/calendar`).once('value'));
+    await assertSucceeds(as('noor').ref(`${H}/calendar/c1`).remove());
+  });
+  it('promises: residents join and keep their own part only', async () => {
+    await house();
+    await assertSucceeds(as('mira').ref(`${H}/promises/p1`).set({ by: 'mira', name: 'Mira', title: 'Study tonight', day: '2026-12-19', who: { mira: true } }));
+    await assertSucceeds(as('noor').ref(`${H}/promises/p1/who/noor`).set(true));
+    await assertFails(as('noor').ref(`${H}/promises/p1/kept/mira`).set(true));
+    await assertSucceeds(as('noor').ref(`${H}/promises/p1/kept/noor`).set(true));
+    await assertFails(as('rohan').ref(`${H}/promises/p1/who/rohan`).set(true));
+  });
+});

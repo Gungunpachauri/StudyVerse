@@ -192,6 +192,36 @@ town = {
                     },
                 },
             },
+            # The household calendar: plans any resident adds; any resident clears them.
+            "calendar": {
+                ".read": HM,
+                "$id": {
+                    ".write": f"({HM}) && ((!data.exists() && newData.child('by').val() === auth.uid) || !newData.exists())",
+                    ".validate": "newData.hasChildren(['by', 'name', 'title', 'at', 'min'])",
+                    "by": {".validate": "newData.isString()"},
+                    "name": {".validate": name()},
+                    "title": {".validate": text(60)},
+                    "at": {".validate": "newData.isNumber() && newData.val() >= now - 86400000 && newData.val() <= now + 5184000000"},
+                    "min": {".validate": "newData.isNumber() && newData.val() >= 5 && newData.val() <= 600"},
+                    **NOTHING_ELSE,
+                },
+            },
+            # Shared promises ("all of us study tonight"): residents join for themselves and mark their own as kept.
+            # When everyone who joined kept it, the house lantern lights (worked out by the game).
+            "promises": {
+                ".read": HM,
+                "$id": {
+                    ".write": f"({HM}) && ((!data.exists() && newData.child('by').val() === auth.uid) || !newData.exists())",
+                    ".validate": "newData.hasChildren(['by', 'name', 'title', 'day'])",
+                    "by": {".validate": "newData.isString()"},
+                    "name": {".validate": name()},
+                    "title": {".validate": text(60)},
+                    "day": {".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)"},
+                    "who": {"$uid": {".write": f"$uid === auth.uid && ({HM})", ".validate": "newData.val() === true"}},
+                    "kept": {"$uid": {".write": f"$uid === auth.uid && ({HM}) && data.parent().parent().child('who').child($uid).exists()", ".validate": "newData.val() === true"}},
+                    **NOTHING_ELSE,
+                },
+            },
             # Voice inside the house (peer to peer): who has voice on, and the messages that connect two people.
             "voice": {
                 ".read": f"({HM}) || ({visiting('$hh')})",
@@ -212,6 +242,8 @@ town = {
                             f" || ($to === auth.uid && !newData.exists())"
                         ),
                         "$id": {
+                            # I clear each message once I've read it.
+                            ".write": "$to === auth.uid && !newData.exists()",
                             ".validate": "newData.hasChildren(['kind', 'data', 'at'])",
                             "kind": {".validate": "newData.val() === 'offer' || newData.val() === 'answer' || newData.val() === 'ice' || newData.val() === 'bye'"},
                             "data": {".validate": "newData.isString() && newData.val().length <= 12000"},

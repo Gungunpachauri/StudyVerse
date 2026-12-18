@@ -16,6 +16,7 @@ import { DecorBar } from './ui/DecorBar';
 import { ChatBox } from './ui/ChatBox';
 import { FriendsPanel } from './ui/FriendsPanel';
 import { TownChatPanel } from './ui/TownChatPanel';
+import { HouseBar } from './ui/HouseBar';
 import { TownPanel } from './ui/TownPanel';
 import { KnockCard, LiveNotes, MailPanel, NoticePanel, useGroupReminders } from './ui/TownSocial';
 import { townsEnabled } from './net/town';
@@ -152,6 +153,7 @@ export function App() {
   return (
     <div className="app" data-place={scene}>
       <PhaserGame />
+      {townsEnabled && scene === 'house' && <HouseBar />}
       <Hud scene={scene} onPick={(s) => onSatchel(s)} onLook={() => setPanel('look')} onChat={() => setChatting(true)} emoting={emoting && !panel} onEmoteClose={() => setEmoting(false)} />
       <FocusCard />
       <BreakCard />
